@@ -140,6 +140,10 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
 .hs td small{display:block;font-size:10px;color:var(--sub)}
 .hs .o{color:var(--win)} .hs .k{color:#555}
 .hs .pl{font-size:10px;color:#9a6a00}
+.histl{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 16px;margin-top:8px}
+.hrow{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #f0f3f1}
+.hno{font-size:13px;color:var(--sub);width:52px}
+.hnm{font-weight:700}
 .empty{text-align:center;color:var(--sub);padding:30px 10px}
 @media (max-width:600px){
   main{padding:12px}
@@ -259,9 +263,14 @@ function defaults(){
     tours:[]
   };
 }
+/* 歴代優勝者（2026-11-30 LINEの一覧より。第1〜23回） */
+const HIST_SEED=['川本実','さつきちゃん','有本利雄','石田浩司','石田空翔','亀甲知良','有本利雄','川本実','さつきちゃん','有本利雄','石田空翔','もっちー','大丸博文','岡田臣司','大丸博文','井上慎也','有本利雄','山下慎介','岡田臣司','新田真也','石田浩司','川口耕三','石田浩司'];
 function load(){
-  try{ const j = JSON.parse(localStorage.getItem(KEY)); if(j && Array.isArray(j.members)) return j; }catch(e){}
-  return defaults();
+  let j=null;
+  try{ j = JSON.parse(localStorage.getItem(KEY)); }catch(e){}
+  if(!j || !Array.isArray(j.members)) j=defaults();
+  if(!Array.isArray(j.history)) j.history=HIST_SEED.map((n,i)=>({id:'h'+(i+1), no:i+1, name:n}));
+  return j;
 }
 let S = load();
 let storageBroken=false;
@@ -278,7 +287,7 @@ function save(){
    ＝2台で同時に別の試合を入力しても、どちらも消えない。 */
 const SYNC_URL='https://script.google.com/macros/s/AKfycbxwL19mAenATUMILRsQYrDL0ThjU2C583Cj729OfzNHEH3drMcZCExYULRp4VGOZ11J/exec';
 const SYNC_KEY='billiard_tournament_data';
-const COLS=['members','events','tours'];
+const COLS=['members','events','tours','history'];
 let H={};   // 前回保存したときの中身（変わった物だけ時刻をつけるため）
 function itemSig(c,x){ const o={}; Object.keys(x).sort().forEach(k=>{ if(k==='u'||(c==='tours'&&(k==='res'||k==='rdel'))) return; o[k]=x[k]; }); return JSON.stringify(o); }
 function resSig(r){ const o={}; Object.keys(r).sort().forEach(k=>{ if(k!=='u') o[k]=r[k]; }); return JSON.stringify(o); }
@@ -643,10 +652,66 @@ function render(){
 function go(v){ UI.view=v; pendingRefresh=false; render(); window.scrollTo(0,0); }
 
 /* ===== 大会一覧 ===== */
+/* ===== 歴代優勝者 ===== */
+function normName(s){ return String(s||'').replace(/[\s　]/g,''); }
+function histList(){ return (S.history||[]).slice().sort((a,b)=>a.no-b.no); }
+function nextNo(){ return histList().reduce((m,e)=>Math.max(m,e.no),0)+1; }
+/* その回の優勝者がどのメンバーか：登録時に結びつけた人 → メンバー側で指定した名前 → 同じ名前 → 名字などで1人だけ当てはまる人 */
+function histMember(e){
+  if(e.mid && memberById(e.mid)) return memberById(e.mid);
+  const en=normName(e.name);
+  const byAlias=S.members.find(m=>m.alias && m.alias!=='-' && normName(m.alias)===en); if(byAlias) return byAlias;
+  const free=S.members.filter(m=>!m.alias);
+  const exact=free.find(m=>normName(m.name)===en); if(exact) return exact;
+  const names=[...new Set((S.history||[]).map(x=>normName(x.name)))];
+  const cands=free.filter(m=>{ const mn=normName(m.name); return mn.length>=2 && en.startsWith(mn) && names.filter(x=>x.startsWith(mn)).length===1; });
+  return cands.length===1 ? cands[0] : null;
+}
+function champCount(m){ return (S.history||[]).filter(e=>{ const h=histMember(e); return h && h.id===m.id; }).length; }
+function histPanel(){
+  const L=histList(); if(!L.length && !S.tours.length) return '';
+  const cnt={}; L.forEach(e=>{ const k=normName(e.name); cnt[k]=(cnt[k]||0)+1; });
+  const show=UI.histAll ? L.slice().reverse() : L.slice().reverse().slice(0,6);
+  return `<div class="panel">
+    <div class="row" style="justify-content:space-between"><b style="font-size:17px">📜 歴代優勝者</b>
+      <button class="btn sm" onclick="editHist()">編集</button></div>
+    <div class="histl">${show.map(e=>{ const m=histMember(e); return `<div class="hrow"><span class="hno">第${e.no}回</span><span class="hnm">${esc(e.name)}</span>${cnt[normName(e.name)]>1?`<span class="tag" style="background:#fff1d6;color:#9a6a00">${cnt[normName(e.name)]}回</span>`:''}${m?'':'<span class="muted" style="font-size:11px">（メンバー外）</span>'}</div>`; }).join('')||'<div class="muted">まだありません</div>'}</div>
+    ${L.length>6?`<button class="btn sm" style="margin-top:6px" onclick="UI.histAll=!UI.histAll;render()">${UI.histAll?'最近の6回だけ':'全'+L.length+'回を見る'}</button>`:''}
+  </div>`;
+}
+function editHist(){
+  const txt=histList().map(e=>`第${e.no}回 ${e.name}`).join('\n');
+  document.getElementById('mbox').innerHTML=`
+    <div class="row" style="justify-content:space-between"><b style="font-size:18px">歴代優勝者を編集</b><button class="btn sm" onclick="closeModal()">✕</button></div>
+    <div class="muted" style="margin:6px 0">1行に1回ずつ「第○回 名前」。行を足す・直す・消すだけでOKです。</div>
+    <textarea id="histTxt" style="width:100%;height:50vh;font-size:16px;font-family:inherit;padding:10px;border:1px solid #c9d3cc;border-radius:10px">${esc(txt)}</textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" onclick="saveHist()">保存</button></div>`;
+  document.getElementById('modal').classList.remove('hidden');
+}
+function saveHist(){
+  const z=c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0);
+  const lines=document.getElementById('histTxt').value.split('\n').map(x=>x.replace(/[０-９]/g,z).trim()).filter(Boolean);
+  const old={}; (S.history||[]).forEach(e=>old[e.no]=e);
+  const out=[], bad=[];
+  lines.forEach(l=>{ const m=l.match(/^第?\s*(\d+)\s*回?\s*[：:・.\s]*(.+)$/); if(!m){ bad.push(l); return; }
+    const no=+m[1], name=m[2].trim(), o=old[no];
+    out.push(o && o.name===name ? o : {id:'h'+no, no, name, mid: o && normName(o.name)===normName(name) ? o.mid : undefined}); });
+  if(bad.length && !confirm('読めない行があります（飛ばします）：\n'+bad.join('\n'))) return;
+  out.forEach(e=>{ if(e.mid===undefined) delete e.mid; });
+  S.history=out; save(); closeModal(); render(); toast('歴代優勝者を保存しました');
+}
+function registerChamp(tid){
+  const t=tourById(tid), st=standings(t); if(!st.c1) return;
+  const no=nextNo(), name=pname(t,st.c1);
+  if(!confirm(`第${no}回の優勝者として「${name}」さんを歴代優勝者に登録しますか？`)) return;
+  S.history=S.history||[]; S.history.push({id:'h'+no+'_'+t.id.slice(-4), no, name, mid:st.c1, tid:t.id});
+  save(); render(); toast(`第${no}回 ${name} を登録しました`);
+}
 function vTours(app){
   const list = S.tours.slice().sort((a,b)=> (b.date||'').localeCompare(a.date||'') || b.created-a.created);
   let h=`<div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">大会</h2>
     <button class="btn pri big" onclick="newTour()">＋ 新しい大会</button></div>`;
+  h+=histPanel();
   if(!list.length) h+=`<div class="panel empty">まだ大会がありません。<br>「＋ 新しい大会」から作れます。<br><span class="muted">先に「メンバー」タブで常連さんを登録しておくと、当日は選ぶだけです（ゲストは大会作成画面でその場で追加できます）。</span></div>`;
   list.forEach(t=>{
     const st=standings(t);
@@ -661,7 +726,7 @@ function openTour(id){ UI.tour=id; go('tour'); }
 
 /* ===== 大会を作る／参加者を変える ===== */
 function newTour(copyFrom){
-  const n = S.tours.length+1;
+  const n = nextNo();
   const ev = S.events[0];
   UI.draft = {id:null, name:`第${n}回 ハウストーナメント`, date:today(), eventId: ev?ev.id:'', format:'double', third:false, reset:true, gcount:1, sel:[], seedMode:'class', q:''};
   if(copyFrom){ const t=tourById(copyFrom); Object.assign(UI.draft,{eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, gcount:t.gcount||1, seedMode:t.seedMode, sel:t.entrants.filter(id=>memberById(id))}); }
@@ -847,6 +912,9 @@ function vTour(app){
   if(st.c1){
     h+=`<div class="podium"><div class="p1">🏆 優勝 ${esc(pname(t,st.c1))}</div><div class="p2">🥈 準優勝 ${esc(pname(t,st.c2))}</div>
       ${(st.c3||[]).map(x=>`<div class="p3">🥉 3位 ${esc(pname(t,x))}</div>`).join('')}</div>`;
+    const reg=(S.history||[]).find(e=>e.tid===t.id);
+    h+= reg ? `<div class="muted" style="margin:4px 0">📜 歴代優勝者に 第${reg.no}回 として登録済み</div>`
+            : `<div class="noprint" style="margin:6px 0"><button class="btn sm" onclick="registerChamp('${t.id}')">📜 歴代優勝者に 第${nextNo()}回 として登録</button> <span class="muted">（練習の大会は登録しなくてOK）</span></div>`;
   }
   if(nexts.length){
     h+=`<div class="panel noprint" style="margin-top:10px"><div class="row" style="justify-content:space-between"><b>次にできる試合${open.length>nexts.length?`（残り${open.length}試合）`:`（${nexts.length}）`}</b><span class="muted">タップで結果入力</span></div>
@@ -1355,11 +1423,10 @@ function memberStats(){
   return st;
 }
 function vMembers(app){
-  const st=memberStats();
   const regs=S.members.filter(m=>!m.guest), gs=S.members.filter(m=>m.guest);
-  const row=m=>{ const s=st[m.id]||{n:0,w:0,l:0,c:0};
+  const row=m=>{ const c=champCount(m);
     return `<div class="it"><span class="nm">${esc(m.name)}${clsTag(m.cls)}${guestTag(m.guest)}</span>
-      ${s.c?`<b style="color:var(--accent);font-size:14px">🏆 優勝${s.c}</b>`:''}
+      ${c?`<b style="color:var(--accent);font-size:14px">🏆 優勝${c}</b>`:''}
       <button class="btn sm" onclick="editMember('${m.id}')">編集</button></div>`; };
   app.innerHTML=`<h2>メンバー</h2>
   <div class="panel">
@@ -1378,7 +1445,8 @@ function addMember(){
   const n=document.getElementById('mName').value.trim(); if(!n){ toast('名前を入れてください'); return; }
   if(S.members.some(m=>m.name===n)){ toast('同じ名前の人がいます'); return; }
   S.members.push({id:uid('m'), name:n, cls:document.getElementById('mCls').value, guest:document.getElementById('mGuest').checked, created:Date.now()});
-  save(); render(); document.getElementById('mName').focus(); toast(n+'さんを登録しました');
+  save(); render(); document.getElementById('mName').focus();
+  const c=champCount(S.members[S.members.length-1]); toast(n+'さんを登録しました'+(c?`（歴代優勝 ${c}回 を反映）`:''));
 }
 function editMember(id){
   const m=memberById(id);
@@ -1386,6 +1454,9 @@ function editMember(id){
     <div class="row" style="justify-content:space-between"><b style="font-size:18px">メンバー編集</b><button class="btn sm" onclick="closeModal()">✕</button></div>
     <label class="f">名前</label><input type="text" id="emName" value="${esc(m.name)}">
     <label class="f">クラス</label><select id="emCls">${clsOptions(m.cls||'')}</select>
+    <label class="f">歴代優勝者の名前</label>
+    <select id="emAlias"><option value="">自動（名前から探す）</option>${[...new Set(histList().map(e=>e.name))].map(n=>`<option ${m.alias===n?'selected':''}>${esc(n)}</option>`).join('')}<option value="-" ${m.alias==='-'?'selected':''}>結びつけない</option></select>
+    <div class="muted" style="margin-top:4px">いま：${(()=>{ const c=champCount(m); return c?`🏆 優勝${c}回（${histList().filter(e=>{const h=histMember(e);return h&&h.id===m.id;}).map(e=>'第'+e.no+'回').join('・')}）`:'歴代優勝なし'; })()}</div>
     <div style="margin-top:10px"><label><input type="checkbox" id="emGuest" ${m.guest?'checked':''}> ゲスト（はずすとメンバーになります）</label></div>
     <div class="muted" style="margin-top:6px">変更はこれから作る大会に使われます（終わった大会の表はそのまま）。</div>
     <div class="row" style="justify-content:space-between;margin-top:16px">
@@ -1396,6 +1467,7 @@ function editMember(id){
 function saveMember(id){
   const m=memberById(id), n=document.getElementById('emName').value.trim(); if(!n) return;
   m.name=n; m.cls=document.getElementById('emCls').value; m.guest=document.getElementById('emGuest').checked;
+  const al=document.getElementById('emAlias').value; if(al) m.alias=al; else delete m.alias;
   save(); closeModal(); render();
 }
 function delMember(id){
