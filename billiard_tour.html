@@ -705,7 +705,7 @@ function vTour(app){
     <div class="row">
       ${!hasRes?`<button class="btn sm" onclick="reshuffle()">🎲 組み直す</button>`:''}
       ${!hasRes?`<button class="btn sm" onclick="editTour('${t.id}')">👥 参加者・設定を変える</button>`:''}
-      <button class="btn sm" onclick="copyResult()">📋 結果をコピー</button>
+      <button class="btn sm" onclick="copyMenu()">📋 結果をコピー</button>
       <button class="btn sm" onclick="window.print()">🖨 印刷</button>
       <button class="btn sm" onclick="tourMenu()">…</button>
     </div></div>
@@ -882,6 +882,53 @@ function tourMenu(){
 }
 function renameTour(){ const t=tourById(UI.tour); t.name=document.getElementById('tnName').value.trim()||t.name; t.date=document.getElementById('tnDate').value||t.date; save(); closeModal(); render(); }
 function delTour(){ const t=tourById(UI.tour); if(!confirm(`「${t.name}」を削除します。元に戻せません。よろしいですか？`)) return; S.tours=S.tours.filter(x=>x.id!==t.id); save(); closeModal(); go('tours'); }
+/* 順位（同じ回戦で負けた人は同じ順位）と勝敗 */
+function placings(t){
+  const R=Res(t), last={}, rec={};
+  t.entrants.forEach(id=>rec[id]={w:0,l:0});
+  const key=m=> m.b==='GF' ? 1000+m.r : m.b==='3P' ? t.k-0.8 : m.r;
+  t.matches.slice().sort((a,b)=>a.no-b.no).forEach(m=>{
+    if(!R.ready(m.id)) return; const w=R.winner(m.id); if(w==null) return;
+    const p=R.players(m.id), l=w===p[0]?p[1]:p[0];
+    rec[w].w++; rec[l].l++;
+    last[w]=key(m)+0.5; last[l]=key(m);
+  });
+  const ids=t.entrants.slice().sort((a,b)=>(last[b]||0)-(last[a]||0));
+  const out=[]; let place=1;
+  ids.forEach((id,i)=>{
+    if(i>0 && last[id]===last[ids[i-1]]) out[out.length-1].ids.push(id);
+    else { place=i+1; out.push({place, ids:[id]}); }
+  });
+  return {list:out, rec};
+}
+function simpleText(t){
+  const st=standings(t), d=(t.date||'').split('-');
+  let s=`🎱 ${t.name}\n${d.length===3?(+d[1])+'/'+(+d[2])+'・':''}${t.ev.name}・${t.entrants.length}人\n\n`;
+  if(!st.c1){
+    s+='（まだ途中です）\n';
+    return s;
+  }
+  const P=placings(t), medal={1:'🏆 優勝',2:'🥈 準優勝',3:'🥉 3位'};
+  P.list.forEach(g=>{ s+=`${medal[g.place]||g.place+'位'}　${g.ids.map(id=>pname(t,id)).join('・')}\n`; });
+  s+='\nみなさんお疲れさまでした！';
+  return s;
+}
+function copyMenu(){
+  const t=tourById(UI.tour);
+  document.getElementById('mbox').innerHTML=`
+    <div class="row" style="justify-content:space-between"><b style="font-size:18px">結果をコピー</b><button class="btn sm" onclick="closeModal()">✕</button></div>
+    <div class="muted" style="margin:6px 0">LINEに貼る文章をコピーします</div>
+    <pre style="background:#f6f8f6;border-radius:10px;padding:10px;white-space:pre-wrap;font-family:inherit;font-size:14px;max-height:40vh;overflow:auto">${esc(simpleText(t))}</pre>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button class="btn" onclick="closeModal();copyResult()">くわしく（全試合）</button>
+      <button class="btn pri" onclick="closeModal();copyText(simpleText(tourById(UI.tour)))">かんたん（順位だけ）</button>
+    </div>`;
+  document.getElementById('modal').classList.remove('hidden');
+}
+function copyText(s){
+  const done=()=>toast('コピーしました。LINEなどに貼り付けできます');
+  if(navigator.clipboard && window.isSecureContext!==false){ navigator.clipboard.writeText(s).then(done,()=>fallbackCopy(s,done)); } else fallbackCopy(s,done);
+}
 function copyResult(){
   const t=tourById(UI.tour), R=Res(t), st=standings(t);
   let s=`🎱 ${t.name}（${t.date}）\n${t.ev.name}・${t.format==='double'?'ダブルエリミネーション':'シングル'}・${t.entrants.length}人\n`;
