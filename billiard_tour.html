@@ -120,6 +120,18 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
 .rk th{font-size:12px;color:var(--sub);font-weight:600}
 .rk .l,.hs .l{text-align:left}
 .rk tr.top td{background:#fffaf0}
+.rk tr.adv td{background:#eaf6ee}
+.rk tr.adv td:first-child{box-shadow:inset 4px 0 0 var(--win)}
+.rk tr.cut td{border-bottom:2px dashed var(--win);color:var(--win);font-size:12px;font-weight:700;text-align:left;padding:2px 8px;background:#fff}
+.tien{margin-top:8px;background:#fff8e6;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.7}
+.advp{border:2px solid var(--win)}
+.advg{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:10px}
+.advc{background:#f6faf7;border-radius:10px;padding:8px 10px}
+.advh{font-weight:800;color:var(--felt);margin-bottom:4px}
+.advr{display:flex;align-items:center;gap:6px;padding:4px 0;font-size:16px}
+.advr .rkn{font-size:12px;color:var(--sub);width:30px}
+.advr .nm{flex:1;font-weight:700}
+.advr.maybe .nm{font-weight:400;color:#555}
 .hs th,.hs td{border:1px solid #e1e7e3;padding:4px 6px;text-align:center;min-width:42px}
 .hs th{background:#f6f8f6;font-size:12px}
 .hs td{cursor:pointer}
@@ -862,13 +874,67 @@ function vTour(app){
   h+=`</div><div class="muted noprint" style="margin:8px 0 30px">青い枠＝今すぐできる試合／黄色＝対戦中（台番号入り）。結果を直すと、その後の試合は自動でやり直しになります。</div>`;
   app.innerHTML=h;
 }
+/* 勝ち上がりの判定：勝ち上がり確定／敗退／まだ分からない */
+function advStatus(t,L,adv){
+  const done=L.every(z=>!z.left), out={};
+  L.forEach(z=>{
+    const others=L.filter(o=>o!==z);
+    if(done){
+      const inCount=L.filter(o=>o.rank<=adv).length;
+      if(z.rank>adv) out[z.id]='out';
+      else if(inCount>adv && z.rank===L[adv-1].rank) out[z.id]='tie';   // 境目で完全に同率
+      else out[z.id]='in';
+    }else{
+      if(others.filter(o=>o.w+o.left>=z.w).length<adv) out[z.id]='in';          // 誰に追いつかれても圏内
+      else if(others.filter(o=>o.w>z.w+z.left).length>=adv) out[z.id]='out';    // 全勝しても届かない
+      else out[z.id]='maybe';
+    }
+  });
+  return out;
+}
+/* 同じ勝ち数で並んだ人を、何で順位を決めたか */
+function tieNotes(t,L){
+  const notes=[], byW={};
+  L.forEach(z=>(byW[z.w]=byW[z.w]||[]).push(z));
+  Object.values(byW).filter(a=>a.length>1).sort((a,b)=>b[0].w-a[0].w).forEach(a=>{
+    const ids=a.map(z=>z.id), nm=a.map(z=>pname(t,z.id)).join('・');
+    const h=z=>ids.reduce((s,o)=>s+(z.vs[o]===1?1:0),0);
+    const hs=a.map(h), ds=a.map(z=>z.rf-z.ra), fs=a.map(z=>z.rf);
+    const diff=v=>new Set(v).size>1;
+    let how;
+    if(a.length===2 && diff(hs)) how=`直接対決で ${pname(t,a[hs[0]>hs[1]?0:1].id)} が上`;
+    else if(diff(hs)) how='この人たちどうしの勝ち数で決定'+(new Set(hs).size<hs.length?'（残りはラック差）':'');
+    else if(diff(ds)) how=(a.length>2?'どうしの対戦も1勝ずつで並び → ':'')+'ラック差で決定';
+    else if(diff(fs)) how='取ったラック数で決定';
+    else how='<b style="color:#c0392b">完全に同率（決定戦かくじで決めてください）</b>';
+    notes.push(`${a[0].w}勝で ${esc(nm)} が並び → ${how}`);
+  });
+  return notes;
+}
+function setAdv(n){ const t=tourById(UI.tour); t.adv=n; save(); render(); }
 function leagueHTML(t,R){
   let h='';
-  const done=leagueDone(t);
-  if(t.groups.length>1 && done) h+=`<div class="panel noprint" style="border:2px solid var(--accent)"><b>全試合が終わりました</b>
-     <div class="row" style="margin-top:8px"><button class="btn pri" onclick="finalsMenu()">🏆 上位で決勝トーナメントを作る</button></div></div>`;
+  const done=leagueDone(t), multi=t.groups.length>1, adv=multi?(t.adv||2):0;
+  const tables=t.groups.map((g,gi)=>leagueTable(t,gi));
+  let stAll=null, MARK=null;
+  if(multi){
+    const st=tables.map(L=>advStatus(t,L,adv));
+    const mark={in:'<span class="av in">✅ 勝ち上がり</span>', maybe:'<span class="av mb">可能性あり</span>', out:'<span class="av ot">敗退</span>', tie:'<span class="av tie">同率・決定戦</span>'};
+    h+=`<div class="panel advp">
+      <div class="row" style="justify-content:space-between"><b style="font-size:17px">🏆 決勝トーナメントへ勝ち上がる人</b>
+        <span class="row noprint" style="gap:4px"><span class="muted">各グループ上位</span><span class="seg">${[1,2,3,4].map(n=>`<button class="${adv===n?'on':''}" onclick="setAdv(${n})">${n}人</button>`).join('')}</span></span></div>
+      <div class="advg">${tables.map((L,gi)=>`<div class="advc"><div class="advh">${GL[gi]}グループ${L.every(z=>!z.left)?'<span class="muted">（確定）</span>':''}</div>
+        ${L.slice(0,adv).map(z=>`<div class="advr ${st[gi][z.id]}"><span class="rkn">${z.rank}位</span><span class="nm">${esc(pname(t,z.id))}</span>${st[gi][z.id]==='in'?'<span class="ok">✅</span>':st[gi][z.id]==='tie'?'<span class="av tie">同率</span>':'<span class="muted" style="font-size:12px">暫定</span>'}</div>`).join('')}
+      </div>`).join('')}</div>
+      ${done?`<div class="row noprint" style="margin-top:10px"><button class="btn pri" onclick="finalsMenu()">🏆 この人たちで決勝トーナメントを作る</button></div>`
+            :`<div class="muted" style="margin-top:6px">✅＝残りの試合がどうなっても勝ち上がり確定。「暫定」はまだ入れ替わる可能性があります。</div>`}
+    </div>`;
+    h+=`<style>.av{font-size:11px;padding:2px 7px;border-radius:8px;font-weight:700;white-space:nowrap}.av.in{background:var(--winbg);color:var(--win)}.av.mb{background:#eef2ef;color:#66736b}.av.ot{background:#f3f3f3;color:#999}.av.tie{background:#fde8e6;color:#c0392b}</style>`;
+    stAll=st; MARK=mark;
+  }
   t.groups.forEach((g,gi)=>{
-    const L=leagueTable(t,gi), num={}; g.forEach((id,i)=>num[id]=i+1);
+    const L=tables[gi], num={}; g.forEach((id,i)=>num[id]=i+1);
+    const stG = multi ? stAll[gi] : null;
     const ms=t.matches.filter(m=>m.g===gi);
     const left=ms.filter(m=>R.winner(m.id)==null).length;
     const cell=(a,b)=>{ if(a===b) return '<td class="x">―</td>';
@@ -880,9 +946,11 @@ function leagueHTML(t,R){
     h+=`<div class="sec">${t.groups.length>1?`<div class="st">${GL[gi]}グループ</div>`:''}
     <div class="panel lg">
       <div class="row" style="justify-content:space-between"><b>順位表</b><span class="muted">${left?`残り${left}試合`:'全試合終了'}</span></div>
-      <div style="overflow-x:auto"><table class="rk"><tr><th>順位</th><th class="l">名前</th><th>勝</th><th>敗</th><th>ラック差</th><th>残り</th></tr>
-      ${L.map(z=>`<tr class="${done&&z.rank<=3?'top':''}"><td>${done&&z.rank===1?'🏆':''}${z.rank}</td><td class="l">${esc(pname(t,z.id))}${clsTag((t.names[z.id]||{}).c)}</td><td><b>${z.w}</b></td><td>${z.l}</td><td>${(z.rf||z.ra)?(z.rf-z.ra>0?'+':'')+(z.rf-z.ra):'-'}</td><td>${z.left||''}</td></tr>`).join('')}
+      <div style="overflow-x:auto"><table class="rk"><tr><th>順位</th><th class="l">名前</th><th>勝</th><th>敗</th><th>ラック差</th><th>残り</th>${multi?'<th></th>':''}</tr>
+      ${L.map((z,i)=>`<tr class="${multi ? (i<adv?'adv':'') : (done&&z.rank<=3?'top':'')}"><td>${!multi&&done&&z.rank===1?'🏆':''}${z.rank}</td><td class="l">${esc(pname(t,z.id))}${clsTag((t.names[z.id]||{}).c)}</td><td><b>${z.w}</b></td><td>${z.l}</td><td>${(z.rf||z.ra)?(z.rf-z.ra>0?'+':'')+(z.rf-z.ra):'-'}</td><td>${z.left||''}</td>${multi?`<td>${MARK[stG[z.id]]}</td>`:''}</tr>`
+        + (multi && i===adv-1 && i<L.length-1 ? `<tr class="cut"><td colspan="7">▲ ここまで決勝トーナメントへ（上位${adv}人）</td></tr>` : '')).join('')}
       </table></div>
+      ${(()=>{ const n=tieNotes(t,L); return n.length?`<div class="tien">${n.map(x=>'⚖️ '+x).join('<br>')}</div>`:''; })()}
       <div class="muted" style="margin-top:4px">同じ勝ち数なら → その人どうしの対戦成績 → ラック差（スコアを入れた試合だけ） → 取ったラック数 の順</div>
       <b style="display:block;margin-top:14px">星取表</b><span class="muted">マスをタップで結果入力（横の人から見た○●）</span>
       <div style="overflow-x:auto"><table class="hs"><tr><th></th>${g.map(id=>`<th>${num[id]}</th>`).join('')}</tr>
@@ -897,7 +965,7 @@ function leagueHTML(t,R){
 }
 function finalsMenu(){
   const t=tourById(UI.tour);
-  UI.fin={n:2, format:'single'};
+  UI.fin={n:t.adv||2, format:'single'};
   const draw=()=>{ const f=UI.fin;
     document.getElementById('mbox').innerHTML=`
     <div class="row" style="justify-content:space-between"><b style="font-size:18px">決勝トーナメントを作る</b><button class="btn sm" onclick="closeModal()">✕</button></div>
