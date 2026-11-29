@@ -13,7 +13,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif;font-size:16px}
 header{background:linear-gradient(var(--felt),var(--felt2));color:#fff;padding:10px 16px 0;position:sticky;top:0;z-index:20}
-header h1{margin:0 0 8px;font-size:20px;letter-spacing:.05em}
+header h1{margin:0 0 8px;font-size:20px;letter-spacing:.05em;display:flex;justify-content:space-between;align-items:center;gap:8px}
 nav{display:flex;gap:4px;overflow-x:auto}
 nav button{background:transparent;border:0;color:#cfe6d9;font-size:15px;padding:9px 14px;border-radius:10px 10px 0 0;cursor:pointer;white-space:nowrap}
 nav button.on{background:var(--bg);color:var(--felt);font-weight:700}
@@ -110,6 +110,19 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
 .stp span{font-size:26px;font-weight:800;min-width:40px;text-align:center}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:15px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:.92}
+.rk,.hs{border-collapse:collapse;margin-top:6px;font-size:14px;white-space:nowrap}
+.rk th,.rk td{padding:6px 8px;border-bottom:1px solid #eef1ef;text-align:center}
+.rk th{font-size:12px;color:var(--sub);font-weight:600}
+.rk .l,.hs .l{text-align:left}
+.rk tr.top td{background:#fffaf0}
+.hs th,.hs td{border:1px solid #e1e7e3;padding:4px 6px;text-align:center;min-width:42px}
+.hs th{background:#f6f8f6;font-size:12px}
+.hs td{cursor:pointer}
+.hs td:hover{background:#f0f6ff}
+.hs td.x{background:#f3f5f2;color:#bbb;cursor:default}
+.hs td small{display:block;font-size:10px;color:var(--sub)}
+.hs .o{color:var(--win)} .hs .k{color:#555}
+.hs .pl{font-size:10px;color:#9a6a00}
 .empty{text-align:center;color:var(--sub);padding:30px 10px}
 @media (max-width:600px){
   main{padding:12px}
@@ -201,7 +214,7 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
 </head>
 <body>
 <header>
-  <h1>🎱 ビリヤード大会 <span id="syncSt" onclick="syncNow(true)" style="font-size:12px;font-weight:400;color:#cfe6d9;cursor:pointer;float:right;margin-top:5px"></span></h1>
+  <h1>🎱 ビリヤード大会 <span id="syncSt" onclick="syncNow(true)" style="font-size:12px;font-weight:400;color:#cfe6d9;cursor:pointer;white-space:nowrap;letter-spacing:0"></span></h1>
   <nav id="nav"></nav>
 </header>
 <main id="app"></main>
@@ -373,7 +386,60 @@ function seedOrder(size){
   while(a.length<size){ const n=a.length*2+1; const b=[]; a.forEach(x=>{ b.push(x, n-x); }); a=b; }
   return size===1?[1]:a;
 }
+function fmtName(t,short){
+  if(t.format==='league') return (t.groups&&t.groups.length>1) ? `リーグ戦（${t.groups.length}グループ）` : 'リーグ戦';
+  if(t.format==='double') return short?'ダブル':'ダブルエリミネーション';
+  return 'シングル';
+}
+const GL='ABCDEFGH';
+/* リーグ戦：グループ分け（強い人が固まらないよう蛇行で配る）＋ 総当たりの回戦表（サークル方式） */
+function buildLeague(t){
+  const G=Math.max(1,Math.min(t.gcount||1, Math.floor(t.entrants.length/2)));
+  const groups=[...Array(G)].map(()=>[]);
+  t.entrants.forEach((id,i)=>{ const rd=Math.floor(i/G), pos=i%G; groups[rd%2===0?pos:G-1-pos].push(id); });
+  t.groups=groups; t.gen=uid('g'); t.k=0; t.size=t.entrants.length;
+  const M=[];
+  groups.forEach((g,gi)=>{
+    const arr=g.slice(); if(arr.length%2) arr.push(null);
+    const n=arr.length;
+    for(let r=1;r<n;r++){
+      for(let i=0;i<n/2;i++){
+        const a=arr[i], b=arr[n-1-i];
+        if(a&&b) M.push({id:`G${gi}-${r}-${i}`, b:'G', g:gi, r, i, sa:{p:a}, sb:{p:b}});
+      }
+      arr.splice(1,0,arr.pop());
+    }
+  });
+  M.sort((x,y)=>x.r-y.r || x.g-y.g || x.i-y.i);
+  M.forEach((m,n)=>m.no=n+1);
+  t.matches=M; t.res=t.res||{};
+}
+function leagueTable(t,gi){
+  const R=Res(t), ids=t.groups[gi], row={};
+  ids.forEach(id=>row[id]={id,w:0,l:0,rf:0,ra:0,left:0,vs:{}});
+  t.matches.filter(m=>m.g===gi).forEach(m=>{
+    const [a,b]=R.players(m.id), w=R.winner(m.id), r=t.res[m.id]||{};
+    if(w==null){ row[a].left++; row[b].left++; return; }
+    const l=w===a?b:a; row[w].w++; row[l].l++;
+    row[w].vs[l]=1; row[l].vs[w]=-1;
+    if(r.sa!=null && r.sb!=null){ row[a].rf+=r.sa; row[a].ra+=r.sb; row[b].rf+=r.sb; row[b].ra+=r.sa; }
+  });
+  const list=Object.values(row);
+  const cmp=(x,y)=>{
+    if(y.w!==x.w) return y.w-x.w;
+    const tied=list.filter(z=>z.w===x.w).map(z=>z.id);       // 同じ勝ち数の人どうしの対戦成績
+    const h=z=>tied.reduce((s,o)=>s+(z.vs[o]===1?1:0),0);
+    if(h(y)!==h(x)) return h(y)-h(x);
+    if((y.rf-y.ra)!==(x.rf-x.ra)) return (y.rf-y.ra)-(x.rf-x.ra);
+    return y.rf-x.rf;
+  };
+  list.sort(cmp);
+  list.forEach((z,i)=>{ z.rank = (i>0 && cmp(list[i-1],z)===0) ? list[i-1].rank : i+1; });
+  return list;
+}
+function leagueDone(t){ const R=Res(t); return t.matches.every(m=>R.winner(m.id)!=null); }
 function build(t){
+  if(t.format==='league') return buildLeague(t);
   const N = t.entrants.length;
   let size=2; while(size<N) size*=2;
   const k = Math.log2(size);
@@ -428,6 +494,7 @@ function Res(t){
   const by={}; t.matches.forEach(m=>by[m.id]=m);
   const N=t.entrants.length, mp={}, mw={};
   function side(src){
+    if(src.p) return src.p;
     if(src.seed!=null) return src.seed<=N ? t.entrants[src.seed-1] : 'BYE';
     if(src.w) return winner(src.w);
     if(src.l) return loser(src.l);
@@ -484,6 +551,13 @@ function cleanup(t){
 }
 
 function standings(t){
+  if(t.format==='league'){
+    if(t.groups.length!==1 || !leagueDone(t)) return {};
+    const L=leagueTable(t,0);
+    const at=r=>L.filter(z=>z.rank===r).map(z=>z.id);
+    if(at(1).length!==1) return {};
+    return {c1:at(1)[0], c2:L[1]?L[1].id:null, c3:L.filter(z=>z.rank===3).map(z=>z.id)};
+  }
   const R=Res(t), k=t.k, out={};
   if(t.format==='single'){
     const f='W'+k+'-0';
@@ -512,6 +586,7 @@ function raceOf(t,id){
 }
 function roundName(t,m){
   const k=t.k;
+  if(m.b==='G') return (t.groups.length>1?GL[m.g]+'グループ ':'')+m.r+'回戦';
   if(m.b==='3P') return '3位決定戦';
   if(m.b==='GF') return m.r===1 ? 'グランドファイナル' : 'リセット戦（もう1試合）';
   if(m.b==='W'){
@@ -553,9 +628,9 @@ function vTours(app){
   if(!list.length) h+=`<div class="panel empty">まだ大会がありません。<br>「＋ 新しい大会」から作れます。<br><span class="muted">先に「メンバー」タブで常連さんを登録しておくと、当日は選ぶだけです（ゲストは大会作成画面でその場で追加できます）。</span></div>`;
   list.forEach(t=>{
     const st=standings(t);
-    const badge = st.c1 ? `<span class="badge done">優勝 ${esc(pname(t,st.c1))}</span>` : (Object.keys(t.res).some(k=>t.res[k].w) ? '<span class="badge live">進行中</span>' : '<span class="badge">これから</span>');
+    const badge = (t.format==='league' && !st.c1 && leagueDone(t)) ? '<span class="badge done">全試合終了</span>' : st.c1 ? `<span class="badge done">優勝 ${esc(pname(t,st.c1))}</span>` : (Object.keys(t.res).some(k=>t.res[k].w) ? '<span class="badge live">進行中</span>' : '<span class="badge">これから</span>');
     h+=`<div class="tcard" onclick="openTour('${t.id}')">
-      <div class="tt"><b>${esc(t.name)}</b><div class="muted">${esc(t.date)}・${esc(t.ev.name)}・${t.format==='double'?'ダブル':'シングル'}・${t.entrants.length}人</div></div>
+      <div class="tt"><b>${esc(t.name)}</b><div class="muted">${esc(t.date)}・${esc(t.ev.name)}・${fmtName(t,true)}・${t.entrants.length}人</div></div>
       ${badge}</div>`;
   });
   app.innerHTML=h;
@@ -566,13 +641,13 @@ function openTour(id){ UI.tour=id; go('tour'); }
 function newTour(copyFrom){
   const n = S.tours.length+1;
   const ev = S.events[0];
-  UI.draft = {id:null, name:`第${n}回 ハウストーナメント`, date:today(), eventId: ev?ev.id:'', format:'double', third:false, reset:true, sel:[], seedMode:'class', q:''};
-  if(copyFrom){ const t=tourById(copyFrom); Object.assign(UI.draft,{eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, seedMode:t.seedMode, sel:t.entrants.filter(id=>memberById(id))}); }
+  UI.draft = {id:null, name:`第${n}回 ハウストーナメント`, date:today(), eventId: ev?ev.id:'', format:'double', third:false, reset:true, gcount:1, sel:[], seedMode:'class', q:''};
+  if(copyFrom){ const t=tourById(copyFrom); Object.assign(UI.draft,{eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, gcount:t.gcount||1, seedMode:t.seedMode, sel:t.entrants.filter(id=>memberById(id))}); }
   go('new');
 }
 function editTour(id){
   const t=tourById(id);
-  UI.draft = {id:t.id, name:t.name, date:t.date, eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, sel:t.entrants.filter(x=>memberById(x)), seedMode:t.seedMode, q:''};
+  UI.draft = {id:t.id, name:t.name, date:t.date, eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, gcount:t.gcount||1, sel:t.entrants.filter(x=>memberById(x)), seedMode:t.seedMode, q:''};
   go('new');
 }
 function vNew(app){
@@ -591,9 +666,12 @@ function vNew(app){
     <div class="seg">${S.events.map(e=>`<button class="${d.eventId===e.id?'on':''}" onclick="setD('eventId','${e.id}')">${esc(e.name)}</button>`).join('')}</div>
     <div class="muted" style="margin-top:4px">${esc(evDesc(eventById(d.eventId)))}</div>
     <label class="f">形式</label>
-    ${seg('format',[['double','ダブルエリミネーション（2敗で敗退）'],['single','シングル（1敗で敗退）']])}
+    ${seg('format',[['double','ダブルエリミネーション（2敗で敗退）'],['single','シングル（1敗で敗退）'],['league','リーグ戦（総当たり）']])}
     <div style="margin-top:8px">
-    ${d.format==='single'
+    ${d.format==='league'
+      ? `<div class="row"><span>グループ数</span><div class="seg">${[1,2,3,4].map(g=>`<button class="${(d.gcount||1)===g?'on':''}" onclick="setD('gcount',${g})">${g===1?'全員で1つ':g+'つ'}</button>`).join('')}</div></div>
+         <div class="muted" id="lgInfo" style="margin-top:6px"></div>`
+      : d.format==='single'
       ? `<label><input type="checkbox" ${d.third?'checked':''} onchange="UI.draft.third=this.checked"> 3位決定戦をする</label>`
       : `<label><input type="checkbox" ${d.reset?'checked':''} onchange="UI.draft.reset=this.checked"> 決勝で敗者側の人が勝ったら、もう1試合（リセット戦）</label>`}
     </div>
@@ -638,6 +716,17 @@ function drawChips(){
   el.innerHTML = ms.length ? ms.map(m=>`<button class="chip ${d.sel.includes(m.id)?'on':''}" onclick="toggleSel('${m.id}')">${esc(m.name)}${clsTag(m.cls)}${guestTag(m.guest)}</button>`).join('')
     : `<div class="muted">${S.members.length?'見つかりません':'メンバーがまだいません。上の「新規ゲスト」か、「メンバー」タブで登録してください。'}</div>`;
   document.getElementById('selCount').innerHTML = `<span class="badge ${d.sel.length>=2?'done':''}">${d.sel.length}人</span>`;
+  const li=document.getElementById('lgInfo');
+  if(li){
+    const N=d.sel.length, G=Math.max(1,Math.min(d.gcount||1,Math.floor(N/2)||1));
+    if(N<2) li.textContent='参加者を選ぶと試合数が出ます';
+    else{
+      const sizes=[...Array(G)].map((_,g)=>Math.floor(N/G)+(g<N%G?1:0));
+      const games=sizes.reduce((s,n)=>s+n*(n-1)/2,0), mins=Math.ceil(games/2)*15;
+      li.innerHTML=`${G>1?sizes.join('人・')+'人のグループ・':''}全${games}試合（ひとり${sizes[0]-1}試合）。2台・1試合15分で約${Math.floor(mins/60)}時間${mins%60?mins%60+'分':''}`
+        +(G>1?'<br>終わったら「上位で決勝トーナメント」をボタン1つで作れます':'')+(games>40?'<br><b style="color:#c0392b">試合が多いので、グループを分けるのがおすすめです</b>':'');
+    }
+  }
 }
 function drawOrder(){
   const d=UI.draft, el=document.getElementById('olist'); if(!el) return;
@@ -680,7 +769,7 @@ function createTour(){
   if(t && Object.values(t.res).some(r=>r.w)){ if(!confirm('入力済みの結果が全部消えます。組み直しますか？')) return; }
   if(!t){ t={id:uid('t'), created:Date.now()}; S.tours.push(t); }
   Object.assign(t,{name:d.name||'ハウストーナメント', date:d.date, eventId:ev.id, ev:JSON.parse(JSON.stringify(ev)),
-    format:d.format, third:d.third, reset:d.reset, seedMode:d.seedMode, res:{}, names:{}});
+    format:d.format, third:d.third, reset:d.reset, gcount:d.gcount||1, seedMode:d.seedMode, res:{}, names:{}, groups:null});
   t.entrants = orderEntrants(d.sel, d.seedMode);
   t.entrants.forEach(id=>{ const m=memberById(id); t.names[id]={n:m.name, c:m.cls||'', g:!!m.guest}; });
   build(t); save();
@@ -698,7 +787,14 @@ function vTour(app){
   const t=tourById(UI.tour); if(!t){ go('tours'); return; }
   const R=Res(t), st=standings(t);
   const hasRes = Object.values(t.res).some(r=>r.w);
-  const nexts = t.matches.filter(m=>R.ready(m.id) && !(t.res[m.id]&&t.res[m.id].w));
+  const open = t.matches.filter(m=>R.ready(m.id) && !(t.res[m.id]&&t.res[m.id].w));
+  const busy={}; open.forEach(m=>{ if(t.res[m.id]&&t.res[m.id].table){ const p=R.players(m.id); busy[p[0]]=busy[p[1]]=1; } });
+  const nexts=[]; const used={};
+  open.forEach(m=>{ const p=R.players(m.id), r=t.res[m.id]||{};
+    if(r.table){ nexts.push(m); return; }
+    if(busy[p[0]]||busy[p[1]]||used[p[0]]||used[p[1]]) return;
+    if(nexts.filter(x=>!(t.res[x.id]||{}).table).length>=8) return;
+    used[p[0]]=used[p[1]]=1; nexts.push(m); });
   const total = t.matches.filter(m=>R.ready(m.id) || (t.res[m.id]&&t.res[m.id].w)).length;
   let h=`<div class="row noprint" style="justify-content:space-between;margin-bottom:6px">
     <button class="btn" onclick="go('tours')">← 大会一覧</button>
@@ -710,13 +806,13 @@ function vTour(app){
       <button class="btn sm" onclick="tourMenu()">…</button>
     </div></div>
   <h2 style="margin-bottom:2px">${esc(t.name)}</h2>
-  <div class="muted">${esc(t.date)}・${esc(t.ev.name)}（${esc(evDesc(t.ev))}）・${t.format==='double'?'ダブルエリミネーション':'シングル'}・${t.entrants.length}人</div>`;
+  <div class="muted">${esc(t.date)}・${esc(t.ev.name)}（${esc(evDesc(t.ev))}）・${fmtName(t)}・${t.entrants.length}人</div>`;
   if(st.c1){
     h+=`<div class="podium"><div class="p1">🏆 優勝 ${esc(pname(t,st.c1))}</div><div class="p2">🥈 準優勝 ${esc(pname(t,st.c2))}</div>
       ${(st.c3||[]).map(x=>`<div class="p3">🥉 3位 ${esc(pname(t,x))}</div>`).join('')}</div>`;
   }
   if(nexts.length){
-    h+=`<div class="panel noprint" style="margin-top:10px"><div class="row" style="justify-content:space-between"><b>次にできる試合（${nexts.length}）</b><span class="muted">タップで結果入力</span></div>
+    h+=`<div class="panel noprint" style="margin-top:10px"><div class="row" style="justify-content:space-between"><b>次にできる試合${open.length>nexts.length?`（残り${open.length}試合）`:`（${nexts.length}）`}</b><span class="muted">タップで結果入力</span></div>
       <div class="next" style="margin-top:8px">${nexts.map(m=>{ const p=R.players(m.id), r=t.res[m.id]||{};
         return `<div class="nx ${r.table?'playing':''}" onclick="openMatch('${m.id}')"><b>#${m.no}</b>${esc(pname(t,p[0]))} vs ${esc(pname(t,p[1]))}${r.table?` <span class="tag g">${esc(r.table)}番台</span>`:''}</div>`; }).join('')}</div></div>`;
   }else if(!st.c1){
@@ -725,6 +821,10 @@ function vTour(app){
   h+=`<div style="margin-top:12px">`;
   const secs=[];
   const byRound=(b)=>{ const o={}; t.matches.filter(m=>m.b===b).forEach(m=>{(o[m.r]=o[m.r]||[]).push(m);}); return Object.keys(o).sort((a,b)=>a-b).map(r=>o[r].sort((x,y)=>x.i-y.i)); };
+  if(t.format==='league'){
+    h+=leagueHTML(t,R)+`</div>`;
+    app.innerHTML=h; return;
+  }
   if(t.format==='single'){
     secs.push({title:'', cols:byRound('W')});
     if(t.matches.some(m=>m.b==='3P')) secs.push({title:'3位決定戦', cols:byRound('3P')});
@@ -742,9 +842,81 @@ function vTour(app){
   h+=`</div><div class="muted noprint" style="margin:8px 0 30px">青い枠＝今すぐできる試合／黄色＝対戦中（台番号入り）。結果を直すと、その後の試合は自動でやり直しになります。</div>`;
   app.innerHTML=h;
 }
+function leagueHTML(t,R){
+  let h='';
+  const done=leagueDone(t);
+  if(t.groups.length>1 && done) h+=`<div class="panel noprint" style="border:2px solid var(--accent)"><b>全試合が終わりました</b>
+     <div class="row" style="margin-top:8px"><button class="btn pri" onclick="finalsMenu()">🏆 上位で決勝トーナメントを作る</button></div></div>`;
+  t.groups.forEach((g,gi)=>{
+    const L=leagueTable(t,gi), num={}; g.forEach((id,i)=>num[id]=i+1);
+    const ms=t.matches.filter(m=>m.g===gi);
+    const left=ms.filter(m=>R.winner(m.id)==null).length;
+    const cell=(a,b)=>{ if(a===b) return '<td class="x">―</td>';
+      const m=ms.find(m=>{ const p=R.players(m.id); return (p[0]===a&&p[1]===b)||(p[0]===b&&p[1]===a); });
+      const w=R.winner(m.id), r=t.res[m.id]||{}, p=R.players(m.id);
+      const sc = (w!=null && r.sa!=null) ? (p[0]===a? `${r.sa}-${r.sb}` : `${r.sb}-${r.sa}`) : '';
+      const mk = w==null ? (r.table?'<span class="pl">対戦中</span>':'') : (w===a?'<b class="o">○</b>':'<b class="k">●</b>');
+      return `<td onclick="openMatch('${m.id}')">${mk}<small>${sc}</small></td>`; };
+    h+=`<div class="sec">${t.groups.length>1?`<div class="st">${GL[gi]}グループ</div>`:''}
+    <div class="panel lg">
+      <div class="row" style="justify-content:space-between"><b>順位表</b><span class="muted">${left?`残り${left}試合`:'全試合終了'}</span></div>
+      <div style="overflow-x:auto"><table class="rk"><tr><th>順位</th><th class="l">名前</th><th>勝</th><th>敗</th><th>ラック差</th><th>残り</th></tr>
+      ${L.map(z=>`<tr class="${done&&z.rank<=3?'top':''}"><td>${done&&z.rank===1?'🏆':''}${z.rank}</td><td class="l">${esc(pname(t,z.id))}${clsTag((t.names[z.id]||{}).c)}</td><td><b>${z.w}</b></td><td>${z.l}</td><td>${(z.rf||z.ra)?(z.rf-z.ra>0?'+':'')+(z.rf-z.ra):'-'}</td><td>${z.left||''}</td></tr>`).join('')}
+      </table></div>
+      <div class="muted" style="margin-top:4px">同じ勝ち数なら → その人どうしの対戦成績 → ラック差（スコアを入れた試合だけ） → 取ったラック数 の順</div>
+      <b style="display:block;margin-top:14px">星取表</b><span class="muted">マスをタップで結果入力（横の人から見た○●）</span>
+      <div style="overflow-x:auto"><table class="hs"><tr><th></th>${g.map(id=>`<th>${num[id]}</th>`).join('')}</tr>
+      ${g.map(a=>`<tr><th class="l">${num[a]} ${esc(pname(t,a))}</th>${g.map(b=>cell(a,b)).join('')}</tr>`).join('')}</table></div>
+    </div>
+    <div class="st" style="font-size:14px">対戦表（回戦ごと・同じ回戦は同時にできます）</div>
+    <div class="scroll"><div class="cols">${(()=>{ const o={}; ms.forEach(m=>(o[m.r]=o[m.r]||[]).push(m));
+      return Object.keys(o).sort((a,b)=>a-b).map(r=>`<div class="col"><div class="ch">${r}回戦</div><div class="cb" style="justify-content:flex-start">${o[r].map(m=>card(t,R,m)).join('')}</div></div>`).join(''); })()}</div></div>
+    </div>`;
+  });
+  return h;
+}
+function finalsMenu(){
+  const t=tourById(UI.tour);
+  UI.fin={n:2, format:'single'};
+  const draw=()=>{ const f=UI.fin;
+    document.getElementById('mbox').innerHTML=`
+    <div class="row" style="justify-content:space-between"><b style="font-size:18px">決勝トーナメントを作る</b><button class="btn sm" onclick="closeModal()">✕</button></div>
+    <label class="f">各グループから何位まで？</label>
+    <div class="seg">${[1,2,3,4].map(n=>`<button class="${f.n===n?'on':''}" onclick="UI.fin.n=${n};UI.fin.draw()">${n}位まで</button>`).join('')}</div>
+    <div class="muted" style="margin-top:4px">${t.groups.length}グループ × ${f.n}人 ＝ ${t.groups.length*f.n}人</div>
+    <label class="f">形式</label>
+    <div class="seg"><button class="${f.format==='single'?'on':''}" onclick="UI.fin.format='single';UI.fin.draw()">シングル</button><button class="${f.format==='double'?'on':''}" onclick="UI.fin.format='double';UI.fin.draw()">ダブル</button></div>
+    <div class="muted" style="margin-top:8px">1位どうしは別の山に入り、同じグループの人は1回戦で当たらないように並べます。次の画面で確認してから作れます。</div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn pri" onclick="makeFinals()">次へ</button></div>`; };
+  UI.fin.draw=draw; draw();
+  document.getElementById('modal').classList.remove('hidden');
+}
+function makeFinals(){
+  const t=tourById(UI.tour), f=UI.fin;
+  const tables=t.groups.map((g,gi)=>leagueTable(t,gi));
+  // 1位どうしを上位シードに。2位以下はグループの並べ方を何通りか試し、同じグループの人が1回戦で当たらない並びを選ぶ
+  const grp=id=>t.groups.findIndex(g=>g.includes(id));
+  const clashes=list=>{ const ft={entrants:list,format:'single',res:{},names:{}}; build(ft); const FR=Res(ft); let c=0;
+    ft.matches.filter(m=>m.b==='W'&&m.r===1).forEach(m=>{ const p=FR.players(m.id); if(FR.real(p[0])&&FR.real(p[1])&&grp(p[0])===grp(p[1])) c++; }); return c; };
+  const G=tables.length, base=[...Array(G).keys()], cands=[];
+  for(let k=0;k<G;k++){ const rot=base.slice(k).concat(base.slice(0,k)); cands.push(rot, rot.slice().reverse()); }
+  let sel=[];
+  for(let r=0;r<f.n;r++){
+    let best=null, bestC=1e9;
+    (r===0?[base]:cands).forEach(order=>{
+      const add=order.map(gi=>tables[gi][r]).filter(z=>z && memberById(z.id) && !sel.includes(z.id)).map(z=>z.id);
+      const c=clashes(sel.concat(add)); if(c<bestC){ bestC=c; best=add; }
+    });
+    sel=sel.concat(best||[]);
+  }
+  closeModal();
+  UI.draft={id:null, name:t.name+' 決勝トーナメント', date:t.date, eventId:t.eventId, format:f.format, third:false, reset:true, gcount:1, sel, seedMode:'manual', q:''};
+  go('new'); toast('上位の人を並べました。確認して「トーナメント表を作る」');
+}
 function colName(t,col){
   const m=col[0]; if(!m) return '';
   if(m.b==='GF') return '決勝';
+  if(m.b==='G') return m.r+'回戦';
   return roundName(t,m);
 }
 function card(t,R,m){
@@ -884,6 +1056,11 @@ function renameTour(){ const t=tourById(UI.tour); t.name=document.getElementById
 function delTour(){ const t=tourById(UI.tour); if(!confirm(`「${t.name}」を削除します。元に戻せません。よろしいですか？`)) return; S.tours=S.tours.filter(x=>x.id!==t.id); save(); closeModal(); go('tours'); }
 /* 順位（同じ回戦で負けた人は同じ順位）と勝敗 */
 function placings(t){
+  if(t.format==='league'){
+    const L=leagueTable(t,0), out=[], rec={};
+    L.forEach(z=>{ rec[z.id]={w:z.w,l:z.l}; const g=out.find(x=>x.place===z.rank); if(g) g.ids.push(z.id); else out.push({place:z.rank, ids:[z.id]}); });
+    return {list:out, rec};
+  }
   const R=Res(t), last={}, rec={};
   t.entrants.forEach(id=>rec[id]={w:0,l:0});
   const key=m=> m.b==='GF' ? 1000+m.r : m.b==='3P' ? t.k-0.8 : m.r;
@@ -904,6 +1081,16 @@ function placings(t){
 function simpleText(t){
   const st=standings(t), d=(t.date||'').split('-');
   let s=`🎱 ${t.name}\n${d.length===3?(+d[1])+'/'+(+d[2])+'・':''}${t.ev.name}・${t.entrants.length}人\n\n`;
+  if(t.format==='league'){
+    if(!leagueDone(t)) s+='（途中経過）\n';
+    t.groups.forEach((g,gi)=>{
+      if(t.groups.length>1) s+=`【${GL[gi]}グループ】\n`;
+      const L=leagueTable(t,gi), medal={1:'🏆',2:'🥈',3:'🥉'};
+      L.forEach(z=>{ s+=`${t.groups.length===1&&leagueDone(t)&&medal[z.rank]?medal[z.rank]+' ':''}${z.rank}位　${pname(t,z.id)}（${z.w}勝${z.l}敗）\n`; });
+      if(t.groups.length>1) s+='\n';
+    });
+    return s+(t.groups.length>1?'':'\n')+'みなさんお疲れさまでした！';
+  }
   if(!st.c1){
     s+='（まだ途中です）\n';
     return s;
@@ -931,7 +1118,7 @@ function copyText(s){
 }
 function copyResult(){
   const t=tourById(UI.tour), R=Res(t), st=standings(t);
-  let s=`🎱 ${t.name}（${t.date}）\n${t.ev.name}・${t.format==='double'?'ダブルエリミネーション':'シングル'}・${t.entrants.length}人\n`;
+  let s=`🎱 ${t.name}（${t.date}）\n${t.ev.name}・${fmtName(t)}・${t.entrants.length}人\n`;
   if(st.c1){ s+=`\n🏆 優勝 ${pname(t,st.c1)}\n🥈 準優勝 ${pname(t,st.c2)}\n`; (st.c3||[]).forEach(x=>s+=`🥉 3位 ${pname(t,x)}\n`); }
   s+='\n― 試合結果 ―\n';
   t.matches.forEach(m=>{ const p=R.players(m.id), w=R.winner(m.id), r=t.res[m.id];
