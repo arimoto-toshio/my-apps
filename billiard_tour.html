@@ -201,7 +201,7 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
 </head>
 <body>
 <header>
-  <h1>🎱 ビリヤード大会</h1>
+  <h1>🎱 ビリヤード大会 <span id="syncSt" onclick="syncNow(true)" style="font-size:12px;font-weight:400;color:#cfe6d9;cursor:pointer;float:right;margin-top:5px"></span></h1>
   <nav id="nav"></nav>
 </header>
 <main id="app"></main>
@@ -234,9 +234,125 @@ function load(){
   return defaults();
 }
 let S = load();
+let storageBroken=false;
 function save(){
-  try{ localStorage.setItem(KEY, JSON.stringify(S)); }
-  catch(e){ alert('保存できませんでした。Safariの保存場所がいっぱいかもしれません。'); }
+  stamp();
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); storageBroken=false; }
+  catch(e){ storageBroken=true; alert('保存できませんでした。Safariの保存場所がいっぱいかもしれません。'); }
+  syncSoon();
+}
+
+/* ===== Macとスマホの自動同期（Google） =====
+   メンバー・種目・大会は1件ずつ、試合結果は1試合ずつ「最後に変えた時刻(u)」を持ち、
+   クラウドと手元を合わせるときは新しい方を残す。消したものは del / rdel に時刻を残す。
+   ＝2台で同時に別の試合を入力しても、どちらも消えない。 */
+const SYNC_URL='https://script.google.com/macros/s/AKfycbxwL19mAenATUMILRsQYrDL0ThjU2C583Cj729OfzNHEH3drMcZCExYULRp4VGOZ11J/exec';
+const SYNC_KEY='billiard_tournament_data';
+const COLS=['members','events','tours'];
+let H={};   // 前回保存したときの中身（変わった物だけ時刻をつけるため）
+function itemSig(c,x){ const o={}; Object.keys(x).sort().forEach(k=>{ if(k==='u'||(c==='tours'&&(k==='res'||k==='rdel'))) return; o[k]=x[k]; }); return JSON.stringify(o); }
+function resSig(r){ const o={}; Object.keys(r).sort().forEach(k=>{ if(k!=='u') o[k]=r[k]; }); return JSON.stringify(o); }
+function rememberSigs(){
+  H={};
+  COLS.forEach(c=>(S[c]||[]).forEach(x=>{ H[c+':'+x.id]=itemSig(c,x); }));
+  (S.tours||[]).forEach(t=>Object.keys(t.res||{}).forEach(mid=>{ H['r:'+t.id+':'+mid]=resSig(t.res[mid]); }));
+}
+function stamp(){
+  const now=Date.now(); S.del=S.del||{}; const seen={};
+  COLS.forEach(c=>(S[c]||[]).forEach(x=>{ const k=c+':'+x.id; seen[k]=1; const s=itemSig(c,x); if(H[k]!==s){ x.u=now; H[k]=s; delete S.del[x.id]; } }));
+  (S.tours||[]).forEach(t=>{
+    t.rdel=t.rdel||{}; const pre='r:'+t.id+':';
+    Object.keys(t.res||{}).forEach(mid=>{ const k=pre+mid; seen[k]=1; const s=resSig(t.res[mid]); if(H[k]!==s){ t.res[mid].u=now; H[k]=s; delete t.rdel[mid]; } });
+  });
+  Object.keys(H).forEach(k=>{
+    if(seen[k]) return;
+    const p=k.split(':');
+    if(p[0]==='r'){ const t=(S.tours||[]).find(x=>x.id===p[1]); if(t) t.rdel[p[2]]=now; }
+    else S.del[p[1]]=now;
+    delete H[k];
+  });
+}
+function mergeTour(x,y){
+  const base=(x.u||0)>=(y.u||0)?x:y, other=base===x?y:x;
+  const t=JSON.parse(JSON.stringify(base));
+  const sameDraw=(x.gen||'')===(y.gen||'') && JSON.stringify(x.entrants)===JSON.stringify(y.entrants);
+  if(sameDraw){
+    const rdel=Object.assign({},other.rdel||{});
+    Object.entries(base.rdel||{}).forEach(([k,v])=>{ if(!(rdel[k]>=v)) rdel[k]=v; });
+    const res={};
+    [x,y].forEach(s=>Object.entries(s.res||{}).forEach(([k,r])=>{ if(!res[k] || (r.u||0)>(res[k].u||0)) res[k]=JSON.parse(JSON.stringify(r)); }));
+    Object.keys(res).forEach(k=>{ if(rdel[k]!=null && rdel[k]>=(res[k].u||0)) delete res[k]; });
+    t.res=res; t.rdel=rdel;
+  }
+  return t;
+}
+function mergeData(a,b){   // a=手元 b=クラウド
+  const out={v:1, del:Object.assign({},b.del||{})};
+  Object.entries(a.del||{}).forEach(([k,v])=>{ if(!(out.del[k]>=v)) out.del[k]=v; });
+  COLS.forEach(c=>{
+    const A={}, B={}, order=[];
+    (a[c]||[]).forEach(x=>{ A[x.id]=x; order.push(x.id); });
+    (b[c]||[]).forEach(x=>{ B[x.id]=x; if(!(x.id in A)) order.push(x.id); });
+    out[c]=order.map(id=>{ const x=A[id], y=B[id];
+      if(!x) return y; if(!y) return x;
+      return c==='tours' ? mergeTour(x,y) : ((x.u||0)>=(y.u||0)?x:y);
+    }).filter(x=>!(out.del[x.id]!=null && out.del[x.id]>=(x.u||0)));
+  });
+  out.tours.forEach(t=>{ if(t.matches) cleanup(t); });
+  return out;
+}
+function fp(d){   // 並び順の違いは「同じ」とみなす比較用
+  const st=v=> Array.isArray(v) ? '['+v.map(st).join(',')+']'
+    : (v && typeof v==='object') ? '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+st(v[k])).join(',')+'}' : JSON.stringify(v);
+  const o={del:d.del||{}}; COLS.forEach(c=>{ o[c]=(d[c]||[]).slice().sort((x,y)=>x.id<y.id?-1:x.id>y.id?1:0); });
+  return st(o);
+}
+function storageOK(){ try{ localStorage.setItem('__bt_test','1'); localStorage.removeItem('__bt_test'); return true; }catch(e){ return false; } }
+const canSync = /^(https?|file):$/.test(location.protocol) && storageOK();   // プレビュー等では同期しない
+let syncing=false, syncTimer=null, lastSync=0, syncAgain=false, pendingRefresh=false;
+function syncSoon(){ if(!canSync) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,1200); }
+function setSync(s){ const el=document.getElementById('syncSt'); if(el) el.textContent=s; }
+function hhmm(){ const d=new Date(); return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'); }
+function refreshView(){
+  if(UI.modal || !document.getElementById('modal').classList.contains('hidden') || UI.view==='new'){ pendingRefresh=true; return; }
+  render();
+}
+async function syncNow(manual){
+  if(!canSync){ if(manual) toast('この画面では同期できません'); return; }
+  if(syncing){ syncAgain=true; return; }
+  syncing=true; clearTimeout(syncTimer); syncTimer=null; lastSync=Date.now();
+  setSync('☁️ 同期中…');
+  try{
+    const r=await fetch(SYNC_URL+'?action=load&key='+SYNC_KEY,{cache:'no-store'});
+    const j=await r.json();
+    let cloud=j&&j.data; if(typeof cloud==='string'){ try{ cloud=JSON.parse(cloud); }catch(e){ cloud=null; } }
+    if(!cloud || !Array.isArray(cloud.members)) cloud=null;
+    stamp();
+    const merged = cloud ? mergeData(S,cloud) : S;
+    const fm=fp(merged);
+    if(fm!==fp(S)){
+      S=merged;
+      try{ localStorage.setItem(KEY, JSON.stringify(S)); storageBroken=false; }catch(e){ storageBroken=true; }
+      rememberSigs(); refreshView();
+      if(manual!==true) toast('☁️ ほかの端末の分を読み込みました');
+    }
+    if(storageBroken){ setSync('⚠ 保存場所がいっぱい（送信を止めています）'); }
+    else{
+      if(!cloud || fm!==fp(cloud)){
+        const p=await fetch(SYNC_URL+'?action=save&key='+SYNC_KEY,{method:'POST',body:JSON.stringify(S)});
+        const pj=await p.json(); if(!pj || !pj.success) throw new Error((pj&&pj.message)||'保存できません');
+      }
+      setSync('☁️ 同期 '+hhmm());
+      if(manual===true) toast('☁️ 同期しました');
+    }
+  }catch(e){ setSync('💾 この端末だけに保存（未接続）'); if(manual===true) toast('同期できませんでした（電波を確認）'); }
+  syncing=false;
+  if(syncAgain){ syncAgain=false; syncSoon(); }
+}
+if(canSync){
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && Date.now()-lastSync>5000) syncNow(); });
+  window.addEventListener('online',()=>syncNow());
+  setInterval(()=>{ if(document.visibilityState==='visible' && Date.now()-lastSync>15000) syncNow(); },20000);   // 表を開いたままでも、もう1台の入力が20秒ほどで出る
 }
 
 /* ===== 画面の状態（保存しない） ===== */
@@ -261,7 +377,7 @@ function build(t){
   const N = t.entrants.length;
   let size=2; while(size<N) size*=2;
   const k = Math.log2(size);
-  t.size=size; t.k=k;
+  t.size=size; t.k=k; t.gen=uid('g');
   const so = seedOrder(size);
   const M=[];
   const W=(r,i)=>'W'+r+'-'+i, L=(m,i)=>'L'+m+'-'+i;
@@ -427,7 +543,7 @@ function render(){
   ({tours:vTours, tour:vTour, new:vNew, members:vMembers, events:vEvents, data:vData})[UI.view](app);
   if(UI.view==='tour'){ requestAnimationFrame(drawLines); setTimeout(drawLines,250); }
 }
-function go(v){ UI.view=v; render(); window.scrollTo(0,0); }
+function go(v){ UI.view=v; pendingRefresh=false; render(); window.scrollTo(0,0); }
 
 /* ===== 大会一覧 ===== */
 function vTours(app){
@@ -719,7 +835,7 @@ function stepSc(key,d){
   if(key==='sb' && d>0 && M.sb>=rb) M.w=p[1];
   drawModal();
 }
-function closeModal(){ document.getElementById('modal').classList.add('hidden'); UI.modal=null; }
+function closeModal(){ document.getElementById('modal').classList.add('hidden'); UI.modal=null; if(pendingRefresh){ pendingRefresh=false; if(UI.view!=='new') render(); } }
 function affected(t, change){
   const copy={...t, res:JSON.parse(JSON.stringify(t.res))};
   change(copy.res);
@@ -883,6 +999,9 @@ function vData(app){
   let size=0; try{ size=(localStorage.getItem(KEY)||'').length; }catch(e){}
   app.innerHTML=`<h2>データ</h2>
   <div class="panel">メンバー ${S.members.length}人・種目 ${S.events.length}・大会 ${S.tours.length}回<div class="muted">この端末のブラウザに保存しています（約${Math.ceil(size/1024)}KB）</div></div>
+  <div class="panel"><h3 style="margin-top:0">Macとスマホの同期</h3>
+    <div>入力するたびに自動でクラウドへ送り、ほかの端末で入れた分も自動で読み込みます（開いたまま見ていても20秒ほどで反映）。2台で別々の試合を同時に入力しても大丈夫です。</div>
+    <div class="row" style="margin-top:8px"><button class="btn" onclick="syncNow(true)">☁️ 今すぐ同期</button><span class="muted" id="syncSt2"></span></div></div>
   <div class="panel"><h3 style="margin-top:0">控え</h3>
     <div class="row"><button class="btn" onclick="exportData()">💾 控えをファイルに書き出す</button>
     <label class="btn">📂 控えから読み込む<input type="file" accept=".json,application/json" style="display:none" onchange="importData(this)"></label></div>
@@ -902,7 +1021,9 @@ function importData(inp){
   rd.readAsText(f); inp.value='';
 }
 
+rememberSigs();
 render();
+if(canSync) syncNow(); else setSync('💾 この端末だけに保存');
 </script>
 </body>
 </html>
