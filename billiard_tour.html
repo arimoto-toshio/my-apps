@@ -801,6 +801,7 @@ function createTour(){
   if(!t){ t={id:uid('t'), created:Date.now()}; S.tours.push(t); }
   Object.assign(t,{name:d.name||'ハウストーナメント', date:d.date, eventId:ev.id, ev:JSON.parse(JSON.stringify(ev)),
     format:d.format, third:d.third, reset:d.reset, gcount:d.gcount||1, seedMode:d.seedMode, res:{}, names:{}, groups:null});
+  if(d.parent) t.parent=d.parent;
   t.entrants = orderEntrants(d.sel, d.seedMode);
   t.entrants.forEach(id=>{ const m=memberById(id); t.names[id]={n:m.name, c:m.cls||'', g:!!m.guest}; });
   build(t); save();
@@ -837,6 +838,10 @@ function vTour(app){
       <button class="btn sm" onclick="window.print()">🖨 印刷</button>
       <button class="btn sm" onclick="tourMenu()">…</button>
     </div></div>
+  ${(()=>{ const par=parentOf(t), ch=childOf(t);
+     if(par) return `<div class="noprint" style="margin:4px 0"><button class="btn sm" onclick="openTour('${par.id}')">📊 予選リーグを見る</button></div>`;
+     if(ch) return `<div class="noprint" style="margin:4px 0"><button class="btn sm pri" onclick="openTour('${ch.id}')">🏆 決勝トーナメントを見る</button></div>`;
+     return ''; })()}
   <h2 style="margin-bottom:2px">${esc(t.name)}</h2>
   <div class="muted">${esc(t.date)}・${esc(t.ev.name)}（${esc(evDesc(t.ev))}）・${fmtName(t)}・${ents(t).length}人</div>`;
   if(st.c1){
@@ -998,7 +1003,7 @@ function makeFinals(){
     sel=sel.concat(best||[]);
   }
   closeModal();
-  UI.draft={id:null, name:t.name+' 決勝トーナメント', date:t.date, eventId:t.eventId, format:f.format, third:false, reset:true, gcount:1, sel, seedMode:'manual', q:''};
+  UI.draft={id:null, name:t.name+' 決勝トーナメント', date:t.date, eventId:t.eventId, format:f.format, third:false, reset:true, gcount:1, sel, seedMode:'manual', q:'', parent:t.id};
   go('new'); toast('上位の人を並べました。確認して「トーナメント表を作る」');
 }
 /* ===== 途中参加 =====
@@ -1252,6 +1257,30 @@ function placings(t){
   });
   return {list:out, rec};
 }
+/* 決勝トーナメント ⇔ 予選リーグ のつながり（前に作った分は名前で探す） */
+function parentOf(t){
+  if(t.format==='league') return null;
+  return (t.parent && tourById(t.parent)) || S.tours.find(x=>x.format==='league' && t.name===x.name+' 決勝トーナメント') || null;
+}
+function childOf(t){ return t.format==='league' ? S.tours.find(x=>x!==t && parentOf(x)===t) || null : null; }
+function matchLines(t){
+  const R=Res(t); let s='', n=0;
+  t.matches.forEach(m=>{ const p=R.players(m.id), w=R.winner(m.id), r=t.res[m.id];
+    if(!R.ready(m.id) || w==null) return; n++;
+    const l= w===p[0]?p[1]:p[0];
+    const sc = r && r.sa!=null ? (w===p[0]?` ${r.sa}-${r.sb}`:` ${r.sb}-${r.sa}`) : '';
+    s+=`#${m.no} ${roundName(t,m)}：○${pname(t,w)}${sc} ●${pname(t,l)}\n`; });
+  return n ? s : '（まだ結果がありません）\n';
+}
+function leagueBlock(t){
+  let s='';
+  t.groups.forEach((g,gi)=>{
+    if(t.groups.length>1) s+=`【${GL[gi]}グループ】\n`;
+    leagueTable(t,gi).forEach(z=>{ s+=`${z.rank}位　${pname(t,z.id)}（${z.w}勝${z.l}敗）\n`; });
+    s+='\n';
+  });
+  return s;
+}
 function simpleText(t){
   const st=standings(t), d=(t.date||'').split('-');
   let s=`🎱 ${t.name}\n${d.length===3?(+d[1])+'/'+(+d[2])+'・':''}${t.ev.name}・${ents(t).length}人\n\n`;
@@ -1271,7 +1300,9 @@ function simpleText(t){
   }
   const P=placings(t), medal={1:'🏆 優勝',2:'🥈 準優勝',3:'🥉 3位'};
   P.list.forEach(g=>{ s+=`${medal[g.place]||g.place+'位'}　${g.ids.map(id=>pname(t,id)).join('・')}\n`; });
-  s+='\nみなさんお疲れさまでした！';
+  const par=parentOf(t);
+  if(par) s+=`\n― 予選リーグ ―\n`+leagueBlock(par);
+  s+=(par?'':'\n')+'みなさんお疲れさまでした！';
   return s;
 }
 function copyMenu(mode){
@@ -1300,14 +1331,12 @@ function detailText(t){
     const body=simpleText(t).split('\n').slice(3).filter(x=>!x.includes('お疲れさま')).join('\n').trim();
     s+='\n'+body+'\n';
   }else if(st.c1){ s+=`\n🏆 優勝 ${pname(t,st.c1)}\n🥈 準優勝 ${pname(t,st.c2)}\n`; (st.c3||[]).forEach(x=>s+=`🥉 3位 ${pname(t,x)}\n`); }
-  s+='\n― 試合結果 ―\n';
-  let n=0;
-  t.matches.forEach(m=>{ const p=R.players(m.id), w=R.winner(m.id), r=t.res[m.id];
-    if(!R.ready(m.id) || w==null) return; n++;
-    const l= w===p[0]?p[1]:p[0];
-    const sc = r && r.sa!=null ? (w===p[0]?` ${r.sa}-${r.sb}`:` ${r.sb}-${r.sa}`) : '';
-    s+=`#${m.no} ${roundName(t,m)}：○${pname(t,w)}${sc} ●${pname(t,l)}\n`; });
-  if(!n) s+='（まだ結果がありません）\n';
+  const par=parentOf(t);
+  s+=(par?'\n― 決勝トーナメント 試合結果 ―\n':'\n― 試合結果 ―\n')+matchLines(t);
+  if(par){
+    s+=`\n― 予選リーグ ―\n`+leagueBlock(par);
+    s+='― 予選リーグ 試合結果 ―\n'+matchLines(par);
+  }
   return s.trim();
 }
 function copyResult(){ copyText(detailText(tourById(UI.tour))); }
