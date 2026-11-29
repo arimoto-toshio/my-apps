@@ -1274,35 +1274,43 @@ function simpleText(t){
   s+='\nみなさんお疲れさまでした！';
   return s;
 }
-function copyMenu(){
+function copyMenu(mode){
   const t=tourById(UI.tour);
+  mode = mode || UI.copyMode || 'simple'; UI.copyMode=mode;
+  const text = mode==='simple' ? simpleText(t) : detailText(t);
   document.getElementById('mbox').innerHTML=`
     <div class="row" style="justify-content:space-between"><b style="font-size:18px">結果をコピー</b><button class="btn sm" onclick="closeModal()">✕</button></div>
-    <div class="muted" style="margin:6px 0">LINEに貼る文章をコピーします</div>
-    <pre style="background:#f6f8f6;border-radius:10px;padding:10px;white-space:pre-wrap;font-family:inherit;font-size:14px;max-height:40vh;overflow:auto">${esc(simpleText(t))}</pre>
-    <div class="row" style="justify-content:flex-end;margin-top:10px">
-      <button class="btn" onclick="closeModal();copyResult()">くわしく（全試合）</button>
-      <button class="btn pri" onclick="closeModal();copyText(simpleText(tourById(UI.tour)))">かんたん（順位だけ）</button>
-    </div>`;
+    <div class="muted" style="margin:6px 0">LINEに貼る文章です。中身を見てからコピーできます</div>
+    <div class="seg" style="display:flex;margin-bottom:8px">
+      <button style="flex:1" class="${mode==='simple'?'on':''}" onclick="copyMenu('simple')">かんたん（順位だけ）</button>
+      <button style="flex:1" class="${mode==='detail'?'on':''}" onclick="copyMenu('detail')">くわしく（全試合）</button>
+    </div>
+    <pre style="background:#f6f8f6;border-radius:10px;padding:10px;white-space:pre-wrap;font-family:inherit;font-size:14px;max-height:50vh;overflow:auto;margin:0">${esc(text)}</pre>
+    <button class="btn pri big" style="width:100%;justify-content:center;margin-top:12px" onclick="closeModal();copyText(${mode==='simple'?'simpleText':'detailText'}(tourById(UI.tour)))">📋 この文章をコピー</button>`;
   document.getElementById('modal').classList.remove('hidden');
 }
 function copyText(s){
   const done=()=>toast('コピーしました。LINEなどに貼り付けできます');
   if(navigator.clipboard && window.isSecureContext!==false){ navigator.clipboard.writeText(s).then(done,()=>fallbackCopy(s,done)); } else fallbackCopy(s,done);
 }
-function copyResult(){
-  const t=tourById(UI.tour), R=Res(t), st=standings(t);
+function detailText(t){
+  const R=Res(t), st=standings(t);
   let s=`🎱 ${t.name}（${t.date}）\n${t.ev.name}・${fmtName(t)}・${ents(t).length}人\n`;
-  if(st.c1){ s+=`\n🏆 優勝 ${pname(t,st.c1)}\n🥈 準優勝 ${pname(t,st.c2)}\n`; (st.c3||[]).forEach(x=>s+=`🥉 3位 ${pname(t,x)}\n`); }
+  if(t.format==='league'){
+    const body=simpleText(t).split('\n').slice(3).filter(x=>!x.includes('お疲れさま')).join('\n').trim();
+    s+='\n'+body+'\n';
+  }else if(st.c1){ s+=`\n🏆 優勝 ${pname(t,st.c1)}\n🥈 準優勝 ${pname(t,st.c2)}\n`; (st.c3||[]).forEach(x=>s+=`🥉 3位 ${pname(t,x)}\n`); }
   s+='\n― 試合結果 ―\n';
+  let n=0;
   t.matches.forEach(m=>{ const p=R.players(m.id), w=R.winner(m.id), r=t.res[m.id];
-    if(!R.ready(m.id) || w==null) return;
+    if(!R.ready(m.id) || w==null) return; n++;
     const l= w===p[0]?p[1]:p[0];
     const sc = r && r.sa!=null ? (w===p[0]?` ${r.sa}-${r.sb}`:` ${r.sb}-${r.sa}`) : '';
     s+=`#${m.no} ${roundName(t,m)}：○${pname(t,w)}${sc} ●${pname(t,l)}\n`; });
-  const done=()=>toast('コピーしました。LINEなどに貼り付けできます');
-  if(navigator.clipboard && window.isSecureContext!==false){ navigator.clipboard.writeText(s).then(done,()=>fallbackCopy(s,done)); } else fallbackCopy(s,done);
+  if(!n) s+='（まだ結果がありません）\n';
+  return s.trim();
 }
+function copyResult(){ copyText(detailText(tourById(UI.tour))); }
 function fallbackCopy(s,done){ const ta=document.createElement('textarea'); ta.value=s; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); done(); }catch(e){ alert(s); } ta.remove(); }
 
 /* ===== メンバー ===== */
