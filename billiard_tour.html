@@ -1359,7 +1359,7 @@ function vMembers(app){
   const regs=S.members.filter(m=>!m.guest), gs=S.members.filter(m=>m.guest);
   const row=m=>{ const s=st[m.id]||{n:0,w:0,l:0,c:0};
     return `<div class="it"><span class="nm">${esc(m.name)}${clsTag(m.cls)}${guestTag(m.guest)}</span>
-      <span class="muted">出場${s.n}・${s.w}勝${s.l}敗${s.c?`・<b style="color:var(--accent)">優勝${s.c}</b>`:''}</span>
+      <span class="muted">出場${s.n}${s.c?`・<b style="color:var(--accent)">優勝${s.c}</b>`:''}</span>
       <button class="btn sm" onclick="editMember('${m.id}')">編集</button></div>`; };
   app.innerHTML=`<h2>メンバー</h2>
   <div class="panel">
