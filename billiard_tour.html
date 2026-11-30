@@ -140,10 +140,11 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
 .hs td small{display:block;font-size:10px;color:var(--sub)}
 .hs .o{color:var(--win)} .hs .k{color:#555}
 .hs .pl{font-size:10px;color:#9a6a00}
-.histl{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 16px;margin-top:8px}
-.hrow{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #f0f3f1}
-.hno{font-size:13px;color:var(--sub);width:52px}
-.hnm{font-weight:700}
+.histl{column-width:230px;column-gap:28px;margin-top:10px}
+.hrow{display:flex;align-items:center;gap:10px;padding:7px 4px;border-bottom:1px solid #eef1ef;break-inside:avoid}
+.hno{font-size:13px;color:var(--sub);width:46px;flex:0 0 46px;text-align:right}
+.hnm{font-weight:700;font-size:16px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc{flex:0 0 auto;font-size:12px;font-weight:700;color:#9a6a00;background:#fff1d6;border-radius:8px;padding:1px 7px;white-space:nowrap}
 .empty{text-align:center;color:var(--sub);padding:30px 10px}
 @media (max-width:600px){
   main{padding:12px}
@@ -671,12 +672,13 @@ function champCount(m){ return (S.history||[]).filter(e=>{ const h=histMember(e)
 function histPanel(){
   const L=histList(); if(!L.length && !S.tours.length) return '';
   const cnt={}; L.forEach(e=>{ const k=normName(e.name); cnt[k]=(cnt[k]||0)+1; });
-  const show=UI.histAll ? L.slice().reverse() : L.slice().reverse().slice(0,6);
+  const open=!UI.histHide;
   return `<div class="panel">
-    <div class="row" style="justify-content:space-between"><b style="font-size:17px">📜 歴代優勝者</b>
-      <button class="btn sm" onclick="editHist()">編集</button></div>
-    <div class="histl">${show.map(e=>{ const m=histMember(e); return `<div class="hrow"><span class="hno">第${e.no}回</span><span class="hnm">${esc(e.name)}</span>${cnt[normName(e.name)]>1?`<span class="tag" style="background:#fff1d6;color:#9a6a00">${cnt[normName(e.name)]}回</span>`:''}${m?'':'<span class="muted" style="font-size:11px">（メンバー外）</span>'}</div>`; }).join('')||'<div class="muted">まだありません</div>'}</div>
-    ${L.length>6?`<button class="btn sm" style="margin-top:6px" onclick="UI.histAll=!UI.histAll;render()">${UI.histAll?'最近の6回だけ':'全'+L.length+'回を見る'}</button>`:''}
+    <div class="row" style="justify-content:space-between"><b style="font-size:17px">📜 歴代優勝者 <span class="muted" style="font-weight:400">全${L.length}回</span></b>
+      <span class="row" style="gap:6px"><button class="btn sm" onclick="UI.histHide=!UI.histHide;render()">${open?'たたむ':'ひらく'}</button><button class="btn sm" onclick="editHist()">編集</button></span></div>
+    ${open?`<div class="histl">${L.map(e=>{ const c=cnt[normName(e.name)];
+      return `<div class="hrow"><span class="hno">第${e.no}回</span><span class="hnm">${esc(e.name)}</span>${c>1?`<span class="hc">🏆${c}</span>`:''}</div>`; }).join('')||'<div class="muted">まだありません</div>'}</div>
+      <div class="muted" style="margin-top:6px">🏆の数字＝通算の優勝回数</div>`:''}
   </div>`;
 }
 function editHist(){
