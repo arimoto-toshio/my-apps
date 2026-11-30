@@ -462,6 +462,7 @@ function estimate(t){
 }
 function hm(m){ m=Math.round(m); const h=Math.floor(m/60), r=m%60; return (h?h+'時間':'')+(r||!h?r+'分':''); }
 function clock(m){ const d=new Date(Date.now()+m*60000); return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'); }
+function setRace(v){ const t=tourById(UI.tour); v=parseInt(v); if(!(v>0)) return; t.ev.race=Math.min(30,v); save(); render(); toast('この大会の先取数を '+t.ev.race+'先 にしました'); }
 function setPace(k,v){ const t=tourById(UI.tour); v=parseInt(v); if(!(v>0)) return; t[k]=Math.min(k==='tables'?20:60,v); save(); render(); }
 function fmtName(t,short){
   if(t.format==='league') return (t.groups&&t.groups.length>1) ? `${t.groups.length}グループ（グループ内で総当たり）` : '総当たり';
@@ -987,7 +988,8 @@ function vTour(app){
         <div>${E.left ? `<div style="font-size:18px">⏱ 終わる目安 <b style="font-size:24px;color:var(--felt)">${clock(E.mins)}</b> ごろ</div>
           <div class="muted">あと約${hm(E.mins)}・残り${E.left}試合${E.extra?`（リセット戦になれば +${hm(E.extra)}）`:''}</div>`
           : `<div style="font-size:18px">⏱ 全試合終了</div>`}</div>
-        <div class="row" style="gap:6px;font-size:14px">1ゲーム<input type="number" min="1" max="60" value="${gm}" style="width:62px;padding:6px" onchange="setPace('gm',this.value)">分
+        <div class="row" style="gap:6px;font-size:14px">${t.ev.hc==='class'?'クラスなしの人':''}先取<input type="number" min="1" max="30" value="${t.ev.race}" style="width:58px;padding:6px" onchange="setRace(this.value)">先
+          ・1ゲーム<input type="number" min="1" max="60" value="${gm}" style="width:62px;padding:6px" onchange="setPace('gm',this.value)">分
           ・台<input type="number" min="1" max="20" value="${tb}" style="width:56px;padding:6px" onchange="setPace('tables',this.value)">台</div>
       </div>
       <div class="muted" style="font-size:12px;margin-top:4px">先取数から1試合のゲーム数を平均で出し（2先どうし≒2.5ゲーム）、台の数と勝ち上がりの順番で計算した目安です</div>
