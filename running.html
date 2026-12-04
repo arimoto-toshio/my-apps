@@ -1007,6 +1007,71 @@ function livePace() {
   if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submitRun(); }
 }));
 
+// ===== ランタスティック（adidas Running）から取り込む =====
+// iPhoneのショートカットが「running.html#rt=日付,距離km,時間」の形で開く（#の後ろはサーバーに送られない）。
+//   例: #rt=2026-12-04,5.23,1834   複数は ; でつなぐ。時間は秒・「30:34」・分のどれでもよい。距離が200超はメートルとみなす。
+//   同じ日に距離がほぼ同じ（差0.05km以内）の記録がすでにあれば二重に入れない。
+function rtNum(s) { return parseFloat(String(s || '').replace(/[０-９．]/g, c => c === '．' ? '.' : String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[^\d.]/g, '')); }
+function rtParse(str) {
+  const out = [];
+  String(str).split(/[;~|\n]/).forEach(item => {
+    const f = item.split(/[,_\t]/).map(x => x.trim());
+    if (f.length < 2) return;
+    const dm = f[0].replace(/[年月\/.]/g, '-').replace(/日/, '').match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (!dm) return;
+    const d = `${dm[1]}-${pad2(+dm[2])}-${pad2(+dm[3])}`;
+    let km = rtNum(f[1]);
+    if (!(km > 0)) return;
+    if (km > 200) km = km / 1000;          // メートルで来たとき
+    km = round2(km);
+    let t = null;
+    if (f[2]) {
+      if (f[2].includes(':') || f[2].includes('：')) { const v = parseTime(f[2]); t = v > 0 ? v : null; }
+      else { const n = rtNum(f[2]); if (n > 0) t = Math.round(n > 300 ? n : n * 60); }   // 300超は秒、以下は分
+    }
+    out.push({ d, km, t });
+  });
+  return out;
+}
+let rtPending = null;
+function importFromHash() {
+  const h = decodeURIComponent(location.hash || '');
+  const m = h.match(/[#&]rt=([^&]*)/);
+  if (!m) return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch(e) {}
+  if (!cloudReady) { rtPending = m[1]; return; }   // 起動時の突き合わせが終わってから入れる
+  rtImport(m[1]);
+}
+function rtImport(str) {
+  const list = rtParse(str);
+  if (!list.length) { toast('⚠️ ランタスティックの記録を読み取れませんでした'); return; }
+  const added = [], skipped = [], keys = [];
+  list.forEach(r => {
+    if (data.runs.some(x => x.d === r.d && Math.abs(+x.km - r.km) <= 0.05)) { skipped.push(r); return; }
+    const k = monthKeyOf(r.d);
+    if (!data.runs.some(x => monthKeyOf(x.d) === k) && +data.dist[k] > 0) {   // 月の合計だけ入っている月
+      const [y, mo] = r.d.split('-').map(Number);
+      data.runs.push({ id: newId(), d: `${y}-${pad2(mo)}-01`, km: +data.dist[k], t: null, n: Math.max(1, +data.cnt[k] || 0), memo: 'それまでの合計（月の合計から移したもの）' });
+    }
+    data.runs.push({ id: newId(), d: r.d, km: r.km, t: r.t || null, n: 1, memo: 'adidas Running' });
+    added.push(r); keys.push(k);
+  });
+  if (added.length) {
+    snapshot(true);
+    applyRuns(keys);
+    save();
+    const last = added[added.length - 1], [y, mo] = last.d.split('-').map(Number);
+    calY = y; calM = mo;
+    render();
+    const pace = last.t ? `（${fmtPace(last.t / last.km)}/km）` : '';
+    toast(added.length === 1 ? `🏃 ランタスティックから ${mo}/${+last.d.slice(8)} ${fmtKm(last.km)} km を取り込みました${pace}` + (skipped.length ? `（ほか${skipped.length}件は入力済み）` : '')
+                             : `🏃 ランタスティックから ${added.length}件 取り込みました` + (skipped.length ? `（${skipped.length}件は入力済み）` : ''));
+  } else {
+    toast('✅ その記録はもう入っています（' + skipped.map(r => `${+r.d.slice(5,7)}/${+r.d.slice(8)} ${fmtKm(r.km)}km`).join('・') + '）');
+  }
+}
+window.addEventListener('hashchange', importFromHash);
+
 // ===== 描画 =====
 function render() {
   renderTable('distTable', data.dist, true);
@@ -1579,7 +1644,8 @@ resetForm();
 render();
 
 // 開いたらクラウドと突き合わせる（ほかの端末で入れた分を読み込む／手元の分を送る）
-syncNow();
+importFromHash();   // 先に#rt=を受け取って消しておく（入れるのは突き合わせの後）
+syncNow().then(() => { if (rtPending) { const s = rtPending; rtPending = null; rtImport(s); } });
 </script>
 </body>
 </html>
