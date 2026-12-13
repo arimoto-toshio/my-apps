@@ -164,7 +164,7 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
 </style>
 <!--storageguard:start-->
 <script>
-/* ==== 保存場所見張り（storageguard v1）==== 2026-11-12
+/* ==== 保存場所見張り（storageguard v2）==== 2026-11-12（v2 2026-12-10 控えの圧縮）
    Safari の file:// はデスクトップの全HTMLアプリで保存場所（約5MB）を共用している。
    いっぱいになると保存が黙って失敗し、入力が消えたりクラウドを古い中身で上書きしたりした（ゴルフ・請求書・バイト時間表）。
    ・保存に失敗したら、どのアプリでも画面の上に赤い帯で知らせる（アプリの動きは変えない＝エラーはそのまま返す）
@@ -174,7 +174,58 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
   if (window.__storageGuard) return; window.__storageGuard = true;
   var LS; try { LS = window.localStorage; } catch (e) { return; }
   if (!LS) return;
-  var orig = Storage.prototype.setItem;
+  var orig = Storage.prototype.setItem, origGet = Storage.prototype.getItem;
+  /* ---- v2 2026-12-10: 「元に戻す用の控え」を圧縮して小さく保存する ----
+     控え（*_hist など）はどれも3回分まで減らしたが、データが育って再び満杯に近づいた。
+     下の ZKEYS だけ、保存するときに圧縮（ZP で始まる文字列）、読むときに元へ戻す。アプリから見た中身は同じ。
+     圧縮して元に戻らなければ圧縮しないで保存する（安全側）。本体データ・クラウドに送るキーは対象外。 */
+  var ZP = '\u0001SGZ1:';
+  var ZKEYS = { yakiniku_shiire_hist_v1:1, yakiniku_kinsen_hist_v1:1, yakiniku_monthly_hist_v1:1,
+    yakiniku_shiire_shukei_hist_v1:1, haccp_meat_backups:1, haccp_kanri_backups:1, baito_hist_v1:1,
+    seikyu_hist_v1:1, yakiniku_kinsen_syncbase_v1:1, yakiniku_shiire_syncbase_v1:1 };
+  function bitlen(n){ var b = 1; while ((1 << b) <= n) b++; return b; }
+  function zpack(s){
+    var dict = new Map(), next = 2, out = [], buf = 0, nb = 0, w = -1, i, c, k;
+    function put(v, n){ for (var j = n - 1; j >= 0; j--) { buf = (buf << 1) | ((v >> j) & 1); if (++nb === 15) { out.push(String.fromCharCode(buf + 32)); buf = 0; nb = 0; } } }
+    function single(c){ var sc = dict.get(-1 - c); if (sc === undefined) { put(0, bitlen(next)); put(c, 16); sc = next++; dict.set(-1 - c, sc); } return sc; }
+    for (i = 0; i < s.length; i++) {
+      c = s.charCodeAt(i);
+      if (w < 0) { w = single(c); continue; }
+      k = dict.get(w * 65536 + c);
+      if (k !== undefined) { w = k; continue; }
+      put(w, bitlen(next)); dict.set(w * 65536 + c, next++);
+      w = single(c);
+    }
+    if (w >= 0) { put(w, bitlen(next)); next++; }
+    put(1, bitlen(next));
+    if (nb > 0) out.push(String.fromCharCode((buf << (15 - nb)) + 32));
+    return out.join('');
+  }
+  function zunpack(z){
+    var pos = 0, buf = 0, nb = 0, dict = [], next = 2, pending = -1, prev = '', out = [], code, e;
+    function get(n){ var v = 0; while (n--) { if (nb === 0) { if (pos >= z.length) throw new Error('sgz'); buf = z.charCodeAt(pos++) - 32; nb = 15; } nb--; v = (v << 1) | ((buf >> nb) & 1); } return v; }
+    for (;;) {
+      code = get(bitlen(next));
+      if (code === 1) break;
+      if (code === 0) { e = String.fromCharCode(get(16)); if (pending >= 0) { dict[pending] = prev + e; pending = -1; } dict[next++] = e; continue; }
+      if (code === pending) e = prev + prev.charAt(0); else e = dict[code];
+      if (e === undefined) throw new Error('sgz');
+      if (pending >= 0) { dict[pending] = prev + e.charAt(0); pending = -1; }
+      out.push(e); prev = e; pending = next++;
+    }
+    return out.join('');
+  }
+  function zmaybe(k, v){
+    if (!ZKEYS[k] || typeof v !== 'string' || v.length < 4096 || v.indexOf(ZP) === 0) return v;
+    try { var p = zpack(v); if (p.length < v.length && zunpack(p) === v) return ZP + p; } catch (e) {}
+    return v;
+  }
+  Storage.prototype.getItem = function(k){
+    var v = origGet.call(this, k);
+    if (this === LS && v && v.indexOf(ZP) === 0) { try { return zunpack(v.slice(ZP.length)); } catch (e) { return null; } }
+    return v;
+  };
+  window.__sgz = { pack: zpack, unpack: zunpack };
   function banner(kind, msg){
     function put(){
       var id = 'sg-banner-' + kind, el = document.getElementById(id);
@@ -193,7 +244,7 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
     if (document.body) put(); else document.addEventListener('DOMContentLoaded', put);
   }
   Storage.prototype.setItem = function(k, v){
-    try { return orig.call(this, k, v); }
+    try { return orig.call(this, k, this === LS ? zmaybe(k, String(v)) : v); }
     catch (e) {
       if (this === LS && e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014)) {
         banner('full', '⚠ このMacのブラウザの保存場所がいっぱいで、保存できていません。閉じる前にクロコに「保存場所がいっぱい」と伝えてください');
@@ -204,7 +255,7 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
   function usage(){
     var total = 0, list = [];
     for (var i = 0; i < LS.length; i++) {
-      var k = LS.key(i), v = LS.getItem(k) || '';
+      var k = LS.key(i), v = origGet.call(LS, k) || '';   // 実際に場所を取っている大きさ（圧縮後）
       var n = (k.length + v.length) * 2; total += n; list.push({ key: k, bytes: n });
     }
     list.sort(function(a, b){ return b.bytes - a.bytes; });
@@ -221,6 +272,15 @@ svg.lines path{fill:none;stroke:var(--line);stroke-width:1.6}
     return ok * 2;   // バイト（UTF-16）
   }
   window.storageReport = function(){ var u = usage(); u.free = freeSpace(); return u; };
+  // 開いたとき、まだ圧縮されていない控えがあれば圧縮して置き直す（どのアプリを開いても全部の控えが対象）
+  try {
+    Object.keys(ZKEYS).forEach(function(k){
+      var raw = origGet.call(LS, k);
+      if (!raw || raw.indexOf(ZP) === 0) return;
+      var z = zmaybe(k, raw);
+      if (z !== raw) orig.call(LS, k, z);   // 小さくなる書き換えなので満杯でも入る
+    });
+  } catch (e) {}
   try {
     var last = +sessionStorage.getItem('__sg_checked') || 0;
     if (Date.now() - last > 10 * 60 * 1000) {   // 10分に1回だけ確かめる
@@ -466,12 +526,39 @@ function setRace(v){ const t=tourById(UI.tour); v=parseInt(v); if(!(v>0)) return
 function setPace(k,v){ const t=tourById(UI.tour); v=parseInt(v); if(!(v>0)) return; t[k]=Math.min(k==='tables'?20:60,v); save(); render(); }
 function fmtName(t,short){
   if(t.format==='league') return (t.groups&&t.groups.length>1) ? `${t.groups.length}グループ（グループ内で総当たり）` : '総当たり';
-  if(t.format==='double') return short?'ダブル':'ダブルエリミネーション';
-  return 'シングル';
+  if(t.format==='double') return short?'敗者復活':'敗者復活トーナメント（2敗で敗退）';
+  return 'トーナメント（1敗で敗退）';
 }
+function cnt(t){ return ents(t).length+(t.dbl?'組（ダブルス）':'人'); }
 const GL='ABCDEFGH';
 /* リーグ戦：グループ分け（強い人が固まらないよう蛇行で配る）＋ 総当たりの回戦表（サークル方式） */
 function ents(t){ return t.entrants.filter(Boolean); }
+/* ===== ダブルス（ペア戦） =====
+   ペアは1人分として表に入る。t.dbl=true、t.names[ペアid]={n:'有本・石田', c:クラス, mem:[メンバーid…]} */
+function pairName(ids){ return ids.map(id=>(memberById(id)||{}).name||'?').join('・'); }
+function pairCls(ids){ const r=ids.map(id=>(memberById(id)||{}).cls||'').filter(Boolean).map(c=>CLASS_RANK[c]); if(!r.length) return ''; return CLASSES[Math.round(r.reduce((a,b)=>a+b,0)/r.length)]; }
+function chunkPairs(ids){ const p=[]; for(let i=0;i+1<ids.length;i+=2) p.push([ids[i],ids[i+1]]); if(ids.length%2){ if(p.length) p[p.length-1].push(ids[ids.length-1]); else p.push([ids[0]]); } return p; }
+function autoPairs(ids, mode){
+  if(ids.length<2) return ids.length?[ids.slice()]:[];
+  if(mode==='random') return chunkPairs(shuffle(ids));
+  const s=orderEntrants(ids,'class'), n=s.length, half=Math.floor(n/2), p=[];   // うまい人と初めての人を組む
+  for(let i=0;i<half;i++) p.push([s[i], s[n-1-i]]);
+  if(n%2) p[p.length-1].push(s[half]);   // 奇数なら真ん中の人が3人目
+  return p;
+}
+function draftPairs(d){
+  if(d.pairMode==='manual') return chunkPairs(d.sel);
+  const flat=(d.pairs||[]).flat();
+  if(d.pairs && flat.length===d.sel.length && d.sel.every(id=>flat.includes(id))) return d.pairs;
+  d.pairs=autoPairs(d.sel, d.pairMode); return d.pairs;
+}
+function draftUnits(d){   // 表に入る単位（個人またはペア）
+  if(!d.dbl) return d.sel.map(id=>{ const m=memberById(id)||{}; return {id, n:m.name||'', c:m.cls||'', g:!!m.guest}; });
+  return draftPairs(d).map((p,i)=>({id:'dp'+i, n:pairName(p), c:pairCls(p), g:false, mem:p}));
+}
+function tourPairs(t){ return ents(t).map(id=>((t.names[id]||{}).mem||[]).filter(x=>memberById(x))).filter(p=>p.length); }
+function inTour(t){ const s=new Set(); ents(t).forEach(id=>{ const m=(t.names[id]||{}).mem; if(m) m.forEach(x=>s.add(x)); else s.add(id); }); return s; }
+function lateIds(t, sel){ if(!t.dbl) return sel; return chunkPairs(sel).map(p=>{ const pid=uid('p'); t.names[pid]={n:pairName(p), c:pairCls(p), g:false, mem:p.slice()}; return pid; }); }
 function buildLeague(t,keepGroups){
   let groups;
   if(keepGroups && t.groups) groups=t.groups;
@@ -770,7 +857,7 @@ function vTours(app){
     const st=standings(t);
     const badge = (t.format==='league' && !st.c1 && leagueDone(t)) ? '<span class="badge done">全試合終了</span>' : st.c1 ? `<span class="badge done">優勝 ${esc(pname(t,st.c1))}</span>` : (Object.keys(t.res).some(k=>t.res[k].w) ? '<span class="badge live">進行中</span>' : '<span class="badge">これから</span>');
     h+=`<div class="tcard" onclick="openTour('${t.id}')">
-      <div class="tt"><b>${esc(t.name)}</b><div class="muted">${esc(t.date)}・${esc(t.ev.name)}・${fmtName(t,true)}・${ents(t).length}人</div></div>
+      <div class="tt"><b>${esc(t.name)}</b><div class="muted">${esc(t.date)}・${esc(t.ev.name)}・${fmtName(t,true)}・${cnt(t)}</div></div>
       ${badge}</div>`;
   });
   app.innerHTML=h;
@@ -781,13 +868,15 @@ function openTour(id){ UI.tour=id; go('tour'); }
 function newTour(copyFrom){
   const n = nextNo();
   const ev = S.events[0];
-  UI.draft = {id:null, name:`第${n}回 ハウストーナメント`, date:today(), eventId: ev?ev.id:'', format:'double', third:false, reset:true, gcount:1, sel:[], seedMode:'class', q:''};
-  if(copyFrom){ const t=tourById(copyFrom); Object.assign(UI.draft,{eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, gcount:t.gcount||1, seedMode:t.seedMode, sel:t.entrants.filter(id=>memberById(id))}); }
+  UI.draft = {id:null, name:`第${n}回 ハウストーナメント`, date:today(), eventId: ev?ev.id:'', format:'double', third:false, reset:true, gcount:1, sel:[], seedMode:'class', q:'', dbl:false, pairMode:'auto', pairs:null};
+  if(copyFrom){ const t=tourById(copyFrom); Object.assign(UI.draft,{eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, gcount:t.gcount||1, seedMode:t.seedMode, sel:t.entrants.filter(id=>memberById(id))});
+    if(t.dbl){ const P=tourPairs(t); Object.assign(UI.draft,{dbl:true, pairs:P, sel:P.flat()}); } }
   go('new');
 }
 function editTour(id){
   const t=tourById(id);
-  UI.draft = {id:t.id, name:t.name, date:t.date, eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, gcount:t.gcount||1, sel:t.entrants.filter(x=>memberById(x)), seedMode:t.seedMode, q:''};
+  UI.draft = {id:t.id, name:t.name, date:t.date, eventId:t.eventId, format:t.format, third:t.third, reset:t.reset, gcount:t.gcount||1, sel:t.entrants.filter(x=>memberById(x)), seedMode:t.seedMode, q:'', dbl:false, pairMode:'auto', pairs:null};
+  if(t.dbl){ const P=tourPairs(t); Object.assign(UI.draft,{dbl:true, pairs:P, sel:P.flat()}); }
   go('new');
 }
 function vNew(app){
@@ -805,9 +894,12 @@ function vNew(app){
     <label class="f">種目</label>
     <div class="seg">${S.events.map(e=>`<button class="${d.eventId===e.id?'on':''}" onclick="setD('eventId','${e.id}')">${esc(e.name)}</button>`).join('')}</div>
     <div class="muted" style="margin-top:4px">${esc(evDesc(eventById(d.eventId)))}</div>
+    <label class="f">試合の形</label>
+    <div class="seg"><button class="${!d.dbl?'on':''}" onclick="setD('dbl',false)">👤 個人戦</button><button class="${d.dbl?'on':''}" onclick="setD('dbl',true)">👥 ダブルス（ペア戦）</button></div>
+    ${d.dbl?'<div class="muted" style="margin-top:4px">2人で1組（人数が奇数なら1組だけ3人）。スコッチダブルス＝ペアで1打ずつ交互に撞きます</div>':''}
     <label class="f">形式</label>
     ${(()=>{ const cur = d.format!=='league' ? d.format : ((d.gcount||1)===1 ? 'rr' : 'grp');
-      const opts=[['double','ダブルエリミネーション','2敗で敗退'],['single','シングル','1敗で敗退'],['rr','総当たり','全員と1回ずつ'],['grp','2グループに分かれる','グループ内で総当たり']];
+      const opts=[['double','敗者復活トーナメント','2敗で敗退（ダブルエリミネーション）'],['single','トーナメント','1敗で敗退'],['rr','総当たり','全員と1回ずつ'],['grp','2グループに分かれる','グループ内で総当たり']];
       return `<div class="fmts">${opts.map(([v,l,sub])=>`<button class="${cur===v?'on':''}" onclick="setFmt('${v}')"><b>${l}</b><small>${sub}</small></button>`).join('')}</div>`; })()}
     <div style="margin-top:8px">
     ${d.format==='league'
@@ -833,10 +925,17 @@ function vNew(app){
     <div class="chips" id="chips"></div>
   </div>
 
+  ${d.dbl?`<div class="panel">
+    <div class="row" style="justify-content:space-between"><h3 style="margin:0">ペア <span id="pairCount"></span></h3>${d.pairMode!=='manual'?'<button class="btn sm" onclick="rePair()">🎲 ペアを組み直す</button>':''}</div>
+    <div style="margin-top:8px">${seg('pairMode',[['auto','うまい人と初めての人を組む'],['random','くじ引き'],['manual','並べた順に2人ずつ']])}</div>
+    <div class="muted" style="margin-top:6px">${({auto:'クラスの高い人と低い人を組みます（同じクラスどうしはくじ）。クラス未設定ならくじ引きと同じです。',random:'全員くじ引きでペアを決めます。',manual:'下の「組み合わせ」の順番で、1・2番目、3・4番目…がペアになります。↑↓で入れ替えできます。'})[d.pairMode]}</div>
+    <ol class="olist" id="plist"></ol>
+  </div>`:''}
   <div class="panel">
     <h3 style="margin-top:0">組み合わせ</h3>
     ${seg('seedMode',[['class','クラス順にシード'],['random','完全ランダム'],['manual','並べた順']])}
     <div class="muted" style="margin-top:6px">${({class:'強いクラスの人を上位シードにして、同じクラス内はくじ引き。強い人同士は後半まで当たりません。人数が足りない分は上位シードが不戦勝（シード）になります。',random:'全員くじ引き。シード（不戦勝）もくじで決まります。',manual:'下の順番の1番がいちばん上位シード。↑↓で入れ替えできます。'})[d.seedMode]}</div>
+    ${d.dbl?'<div class="muted">ダブルスは、シードの順番が上の「ペア」の並びになります（並べた順の時）。</div>':''}
     <ol class="olist" id="olist"></ol>
   </div>
 
@@ -865,39 +964,49 @@ function drawChips(){
   const el=document.getElementById('chips'); if(!el) return;
   el.innerHTML = ms.length ? ms.map(m=>`<button class="chip ${d.sel.includes(m.id)?'on':''}" onclick="toggleSel('${m.id}')">${esc(m.name)}${clsTag(m.cls)}${guestTag(m.guest)}</button>`).join('')
     : `<div class="muted">${S.members.length?'見つかりません':'メンバーがまだいません。上の「新規ゲスト」か、「メンバー」タブで登録してください。'}</div>`;
-  document.getElementById('selCount').innerHTML = `<span class="badge ${d.sel.length>=2?'done':''}">${d.sel.length}人</span>`;
+  const U=draftUnits(d), UI_=U.map(u=>u.id);
+  document.getElementById('selCount').innerHTML = `<span class="badge ${U.length>=2?'done':''}">${d.sel.length}人${d.dbl?' → '+U.length+'組':''}</span>`;
   const ei=document.getElementById('estInfo');
-  if(ei){ ei.textContent = d.sel.length<2 ? '' : (()=>{ const t0={...d}; const n=(()=>{ const x={entrants:d.sel,format:d.format,third:d.third,reset:d.reset,gcount:1,ev:eventById(d.eventId)||{race:5},names:{},res:{}}; d.sel.forEach(id=>x.names[id]={n:''}); build(x); const R=Res(x); return x.matches.filter(m=>m.id!=='GF2' && !(R.players(m.id)[0]==='BYE'||R.players(m.id)[1]==='BYE')).length; })(); return `全${n}試合ほど。`+draftEstimate(d); })(); }
+  if(ei){ ei.textContent = U.length<2 ? '' : (()=>{ const t0={...d}; const n=(()=>{ const x={entrants:UI_,format:d.format,third:d.third,reset:d.reset,gcount:1,ev:eventById(d.eventId)||{race:5},names:{},res:{}}; UI_.forEach(id=>x.names[id]={n:''}); build(x); const R=Res(x); return x.matches.filter(m=>m.id!=='GF2' && !(R.players(m.id)[0]==='BYE'||R.players(m.id)[1]==='BYE')).length; })(); return `全${n}試合ほど。`+draftEstimate(d); })(); }
   const li=document.getElementById('lgInfo');
   if(li){
-    const N=d.sel.length, G=Math.max(1,Math.min(d.gcount||1,Math.floor(N/2)||1));
-    if(N<2) li.textContent='参加者を選ぶと試合数が出ます';
+    const N=U.length, G=Math.max(1,Math.min(d.gcount||1,Math.floor(N/2)||1));
+    if(N<2) li.textContent=d.dbl?'ペアが2組以上になると試合数が出ます':'参加者を選ぶと試合数が出ます';
     else{
       const sizes=[...Array(G)].map((_,g)=>Math.floor(N/G)+(g<N%G?1:0));
       const games=sizes.reduce((s,n)=>s+n*(n-1)/2,0);
-      li.innerHTML=`${G>1?sizes.join('人・')+'人のグループ・':''}全${games}試合（ひとり${sizes[0]-1}試合）。${draftEstimate(d)}`
+      const u=d.dbl?'組':'人'; li.innerHTML=`${G>1?sizes.join(u+'・')+u+'のグループ・':''}全${games}試合（${d.dbl?'1組':'ひとり'}${sizes[0]-1}試合）。${draftEstimate(d)}`
         +(G>1?'<br>終わったら「上位で決勝トーナメント」をボタン1つで作れます':'')+(games>40?'<br><b style="color:#c0392b">試合が多いので、グループを分けるのがおすすめです</b>':'');
     }
   }
 }
 function draftEstimate(d){
-  const ev=eventById(d.eventId); if(!ev || d.sel.length<2) return '';
+  const U=draftUnits(d); const ev=eventById(d.eventId); if(!ev || U.length<2) return '';
   const P=lastPrefs();
-  const t={entrants:d.sel.slice(), format:d.format, third:d.third, reset:d.reset, gcount:d.gcount||1, ev, names:{}, res:{}, gm:P.gm, tables:P.tables};
-  d.sel.forEach(id=>{ const m=memberById(id); t.names[id]={n:m?m.name:'', c:m?m.cls||'':''}; });
+  const t={entrants:U.map(u=>u.id), format:d.format, third:d.third, reset:d.reset, gcount:d.gcount||1, ev, names:{}, res:{}, gm:P.gm, tables:P.tables};
+  U.forEach(u=>{ t.names[u.id]={n:u.n, c:u.c}; });
   build(t);
   const E=estimate(t);
   return `${P.tables}台・1ゲーム${P.gm}分で約${hm(E.mins)}（今始めると${clock(E.mins)}ごろ終了）`;
 }
 function drawOrder(){
   const d=UI.draft, el=document.getElementById('olist'); if(!el) return;
-  if(!d.sel.length){ el.innerHTML='<li class="muted">参加者を選ぶとここに並びます</li>'; return; }
-  const man=d.seedMode==='manual';
+  if(!d.sel.length){ el.innerHTML='<li class="muted">参加者を選ぶとここに並びます</li>'; drawPairs(); return; }
+  const man=d.seedMode==='manual' || (d.dbl && d.pairMode==='manual');
   el.innerHTML=d.sel.map((id,i)=>{ const m=memberById(id); if(!m) return '';
     return `<li><span class="no">${man?i+1:'・'}</span><span class="nm">${esc(m.name)}${clsTag(m.cls)}${guestTag(m.guest)}</span>
     ${man?`<button class="btn sm" onclick="mv(${i},-1)">↑</button><button class="btn sm" onclick="mv(${i},1)">↓</button>`:''}
     <button class="btn sm" onclick="toggleSel('${id}')">×</button></li>`; }).join('');
+  drawPairs();
 }
+function drawPairs(){
+  const d=UI.draft, el=document.getElementById('plist'); if(!el) return;
+  const U=draftUnits(d), pc=document.getElementById('pairCount');
+  if(pc) pc.innerHTML=`<span class="badge ${U.length>=2?'done':''}">${U.length}組</span>`;
+  el.innerHTML = U.length ? U.map((u,i)=>`<li><span class="no">${i+1}</span><span class="nm">${esc(u.n)}${clsTag(u.c)}${u.mem.length>2?'<span class="tag g">3人</span>':''}</span></li>`).join('')
+    : '<li class="muted">参加者を選ぶとペアができます</li>';
+}
+function rePair(){ UI.draft.pairs=null; drawPairs(); drawChips(); }
 function toggleSel(id){ const d=UI.draft, i=d.sel.indexOf(id); if(i>=0) d.sel.splice(i,1); else d.sel.push(id); drawChips(); drawOrder(); }
 function selAll(on){
   const d=UI.draft, q=(d.q||'').trim();
@@ -915,16 +1024,16 @@ function addGuest(){
   document.getElementById('gName').value=''; document.getElementById('gName').focus();
   drawChips(); drawOrder();
 }
-function orderEntrants(ids, mode){
+function orderEntrants(ids, mode, clsOf){
   if(mode==='random') return shuffle(ids);
   if(mode==='manual') return ids.slice();
   const groups={};
-  ids.forEach(id=>{ const c=(memberById(id)||{}).cls||''; (groups[c]=groups[c]||[]).push(id); });
+  ids.forEach(id=>{ const c=(clsOf ? clsOf(id) : (memberById(id)||{}).cls)||''; (groups[c]=groups[c]||[]).push(id); });
   return Object.keys(groups).sort((a,b)=>CLASS_RANK[a]-CLASS_RANK[b]).flatMap(c=>shuffle(groups[c]));
 }
 function createTour(){
-  const d=UI.draft;
-  if(d.sel.length<2){ toast('参加者は2人以上にしてください'); return; }
+  const d=UI.draft, U=draftUnits(d);
+  if(U.length<2){ toast(d.dbl?'ペアが2組以上になるように選んでください（4人以上）':'参加者は2人以上にしてください'); return; }
   const ev=eventById(d.eventId); if(!ev){ toast('種目を選んでください'); return; }
   let t = d.id ? tourById(d.id) : null;
   if(t && Object.values(t.res).some(r=>r.w)){ if(!confirm('入力済みの結果が全部消えます。組み直しますか？')) return; }
@@ -933,15 +1042,21 @@ function createTour(){
     format:d.format, third:d.third, reset:d.reset, gcount:d.gcount||1, seedMode:d.seedMode, res:{}, names:{}, groups:null});
   if(d.parent) t.parent=d.parent;
   if(!t.gm){ const P=lastPrefs(); t.gm=P.gm; t.tables=P.tables; }
-  t.entrants = orderEntrants(d.sel, d.seedMode);
-  t.entrants.forEach(id=>{ const m=memberById(id); t.names[id]={n:m.name, c:m.cls||'', g:!!m.guest}; });
+  t.dbl=!!d.dbl;
+  if(d.dbl){
+    const ids=U.map(u=>{ const pid=uid('p'); t.names[pid]={n:u.n, c:u.c, g:false, mem:u.mem.slice()}; return pid; });
+    t.entrants = orderEntrants(ids, d.seedMode, id=>t.names[id].c);
+  } else {
+    t.entrants = orderEntrants(d.sel, d.seedMode);
+    t.entrants.forEach(id=>{ const m=memberById(id); t.names[id]={n:m.name, c:m.cls||'', g:!!m.guest}; });
+  }
   build(t); save();
   UI.tour=t.id; go('tour'); toast('トーナメント表ができました');
 }
 function reshuffle(){
   const t=tourById(UI.tour);
   if(Object.values(t.res).some(r=>r.w)){ toast('結果が入っているので組み直せません'); return; }
-  t.entrants = orderEntrants(ents(t), t.seedMode==='manual'?'random':t.seedMode);
+  t.entrants = orderEntrants(ents(t), t.seedMode==='manual'?'random':t.seedMode, id=>(t.names[id]||{}).c);
   t.res={}; build(t); save(); render(); toast('組み直しました');
 }
 
@@ -974,12 +1089,12 @@ function vTour(app){
      if(ch) return `<div class="noprint" style="margin:4px 0"><button class="btn sm pri" onclick="openTour('${ch.id}')">🏆 決勝トーナメントを見る</button></div>`;
      return ''; })()}
   <h2 style="margin-bottom:2px">${esc(t.name)}</h2>
-  <div class="muted">${esc(t.date)}・${esc(t.ev.name)}（${esc(evDesc(t.ev))}）・${fmtName(t)}・${ents(t).length}人</div>`;
+  <div class="muted">${esc(t.date)}・${esc(t.ev.name)}（${esc(evDesc(t.ev))}）・${fmtName(t)}・${cnt(t)}</div>`;
   if(st.c1){
     h+=`<div class="podium"><div class="p1">🏆 優勝 ${esc(pname(t,st.c1))}</div><div class="p2">🥈 準優勝 ${esc(pname(t,st.c2))}</div>
       ${(st.c3||[]).map(x=>`<div class="p3">🥉 3位 ${esc(pname(t,x))}</div>`).join('')}</div>`;
     const reg=(S.history||[]).find(e=>e.tid===t.id);
-    h+= reg ? `<div class="muted" style="margin:4px 0">📜 歴代優勝者に 第${reg.no}回 として登録済み</div>`
+    h+= t.dbl ? '' : reg ? `<div class="muted" style="margin:4px 0">📜 歴代優勝者に 第${reg.no}回 として登録済み</div>`
             : `<div class="noprint" style="margin:6px 0"><button class="btn sm" onclick="registerChamp('${t.id}')">📜 歴代優勝者に 第${nextNo()}回 として登録</button> <span class="muted">（練習の大会は登録しなくてOK）</span></div>`;
   }
   { const E=estimate(t), gm=t.gm||7, tb=t.tables||2;
@@ -1143,13 +1258,14 @@ function makeFinals(){
   for(let r=0;r<f.n;r++){
     let best=null, bestC=1e9;
     (r===0?[base]:cands).forEach(order=>{
-      const add=order.map(gi=>tables[gi][r]).filter(z=>z && memberById(z.id) && !sel.includes(z.id)).map(z=>z.id);
+      const add=order.map(gi=>tables[gi][r]).filter(z=>z && (memberById(z.id)||(t.names[z.id]||{}).mem) && !sel.includes(z.id)).map(z=>z.id);
       const c=clashes(sel.concat(add)); if(c<bestC){ bestC=c; best=add; }
     });
     sel=sel.concat(best||[]);
   }
   closeModal();
-  UI.draft={id:null, name:t.name+' 決勝トーナメント', date:t.date, eventId:t.eventId, format:f.format, third:false, reset:true, gcount:1, sel, seedMode:'manual', q:'', parent:t.id};
+  UI.draft={id:null, name:t.name+' 決勝トーナメント', date:t.date, eventId:t.eventId, format:f.format, third:false, reset:true, gcount:1, sel, seedMode:'manual', q:'', parent:t.id, dbl:false, pairMode:'auto', pairs:null};
+  if(t.dbl){ const P=sel.map(id=>((t.names[id]||{}).mem||[]).filter(x=>memberById(x))).filter(p=>p.length); Object.assign(UI.draft,{dbl:true, pairs:P, sel:P.flat()}); }
   go('new'); toast('上位の人を並べました。確認して「トーナメント表を作る」');
 }
 /* ===== 途中参加 =====
@@ -1157,7 +1273,7 @@ function makeFinals(){
    トーナメント：空いているシード枠（不戦勝の相手）に入れる。消える結果が一番少ない枠を選ぶ。
                  枠が足りない時だけ、表を大きくして作り直す（結果は消える）。 */
 function lateApply(t, ids){
-  ids.forEach(id=>{ const m=memberById(id); t.names[id]={n:m.name, c:m.cls||'', g:!!m.guest}; });
+  ids.forEach(id=>{ if((t.names[id]||{}).mem) return; const m=memberById(id); t.names[id]={n:m.name, c:m.cls||'', g:!!m.guest}; });
   if(t.format==='league'){
     const R=Res(t), old={};
     t.matches.forEach(m=>{ const r=t.res[m.id]; if(!r) return; const p=R.players(m.id); old[[p[0],p[1]].sort().join('|')]={r, a:p[0]}; });
@@ -1192,13 +1308,15 @@ function lateApply(t, ids){
 function lateMenu(){ UI.late={sel:[]}; drawLate(); document.getElementById('modal').classList.remove('hidden'); }
 function drawLate(){
   const t=tourById(UI.tour), L=UI.late;
-  const inT=new Set(ents(t));
+  const inT=inTour(t);
   const cand=S.members.filter(m=>!inT.has(m.id));
-  let info='参加する人を選んでください';
-  if(L.sel.length){
-    const c=JSON.parse(JSON.stringify(t)); const r=lateApply(c, L.sel);
+  let info=t.dbl?'ダブルスです。2人選ぶと1組（3人選ぶと3人で1組、4人なら2組）':'参加する人を選んでください';
+  const few=t.dbl && L.sel.length===1;
+  if(few) info='もう1人選んでください（ダブルスなので2人で1組です）';
+  else if(L.sel.length){
+    const c=JSON.parse(JSON.stringify(t)); const r=lateApply(c, lateIds(c, L.sel));
     const add=c.matches.length-t.matches.length;
-    if(r.mode==='league') info=`✅ 今までの結果はそのまま残ります。${L.sel.length}人の試合が ${add}試合 増えます（人数の少ないグループに入ります）。`;
+    if(r.mode==='league') info=`✅ 今までの結果はそのまま残ります。${t.dbl?chunkPairs(L.sel).length+'組':L.sel.length+'人'}の試合が ${add}試合 増えます（${t.dbl?'組数':'人数'}の少ないグループに入ります）。`;
     else if(r.mode==='slot') info= r.removed ? `空いている枠に入ります。ただし結果 ${r.removed}件 がやり直しになります（その枠の人がもう次の試合をしているため）。` : '✅ 空いている枠（不戦勝だった所）に入ります。今までの結果はそのまま残ります。';
     else info=`⚠ 表の枠（${t.size}人）を超えるので、表を作り直します。今までの結果 ${r.removed}件 は消えます。`;
   }
@@ -1214,7 +1332,7 @@ function drawLate(){
     </div>
     <div class="panel" style="margin:12px 0 0;background:#f6f8f6;box-shadow:none">${info}</div>
     <div class="row" style="justify-content:flex-end;margin-top:12px">
-      <button class="btn pri big" onclick="lateDo()" ${L.sel.length?'':'disabled'}>この人を入れる</button>
+      <button class="btn pri big" onclick="lateDo()" ${L.sel.length&&!few?'':'disabled'}>${t.dbl?'この組を入れる':'この人を入れる'}</button>
     </div>
     <hr style="border:0;border-top:1px solid #e6ebe8;margin:16px 0 10px">
     <div class="muted">組み合わせを最初からやり直したい時（結果は全部消えます）</div>
@@ -1226,16 +1344,16 @@ function lateGuest(){
   let m=S.members.find(x=>x.name===n);
   if(!m){ m={id:uid('m'), name:n, cls:document.getElementById('lgCls').value, guest:true, created:Date.now()}; S.members.push(m); save(); }
   const t=tourById(UI.tour);
-  if(ents(t).includes(m.id)){ toast(n+'さんはもう参加しています'); return; }
+  if(inTour(t).has(m.id)){ toast(n+'さんはもう参加しています'); return; }
   if(!UI.late.sel.includes(m.id)) UI.late.sel.push(m.id);
   drawLate(); setTimeout(()=>{ const e=document.getElementById('lgName'); if(e) e.focus(); },0);
 }
 function lateDo(){
-  const t=tourById(UI.tour), L=UI.late; if(!L.sel.length) return;
-  const c=JSON.parse(JSON.stringify(t)); const pre=lateApply(c, L.sel);
+  const t=tourById(UI.tour), L=UI.late; if(!L.sel.length || (t.dbl && L.sel.length<2)) return;
+  const c=JSON.parse(JSON.stringify(t)); const pre=lateApply(c, lateIds(c, L.sel));
   if(pre.removed && !confirm(pre.mode==='rebuild' ? `表を作り直すので、結果 ${pre.removed}件 が消えます。よろしいですか？` : `結果 ${pre.removed}件 がやり直しになります。よろしいですか？`)) return;
-  const names=L.sel.map(id=>memberById(id).name).join('・');
-  lateApply(t, L.sel); save(); closeModal(); render();
+  const names=t.dbl ? chunkPairs(L.sel).map(pairName).join('、') : L.sel.map(id=>memberById(id).name).join('・');
+  lateApply(t, lateIds(t, L.sel)); save(); closeModal(); render();
   toast(names+' さんが参加しました');
 }
 function colName(t,col){
@@ -1472,7 +1590,7 @@ function copyText(s){
 }
 function detailText(t){
   const R=Res(t), st=standings(t);
-  let s=`🎱 ${t.name}（${t.date}）\n${t.ev.name}・${fmtName(t)}・${ents(t).length}人\n`;
+  let s=`🎱 ${t.name}（${t.date}）\n${t.ev.name}・${fmtName(t)}・${cnt(t)}\n`;
   if(t.format==='league'){
     const body=simpleText(t).split('\n').slice(3).filter(x=>!x.includes('お疲れさま')).join('\n').trim();
     s+='\n'+body+'\n';
