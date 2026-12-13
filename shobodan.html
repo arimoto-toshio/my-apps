@@ -130,6 +130,8 @@ nav button .ic{margin-right:4px}
 .hero .label{font-size:13px;opacity:.85}
 .hero .value{font-size:40px;font-weight:bold;margin:4px 0 2px;font-variant-numeric:tabular-nums}
 .hero .sub{font-size:12px;opacity:.8}
+.hero .dep{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.25);font-size:14px}
+.hero .dep b{font-size:17px}
 .btn-big{display:block;width:100%;padding:14px;font-size:17px;border-radius:10px;margin-bottom:14px}
 .cards.c3{grid-template-columns:repeat(3,1fr)}
 .card.link{cursor:pointer}
@@ -217,6 +219,7 @@ input.amount-input{font-size:26px;font-weight:bold;text-align:right;padding:10px
     <div class="label">現在の残高</div>
     <div class="value" id="dashBalance">-</div>
     <div class="sub" id="dashBalanceSub"></div>
+    <div class="dep" id="dashDeposit" style="display:none"></div>
   </div>
   <button class="btn btn-primary btn-big" onclick="goAdd()">＋ 収支を記録する</button>
   <div class="cards c3">
@@ -644,6 +647,14 @@ function renderDashboard(){
   document.getElementById("dashBalance").textContent = yen(bal);
   const last = rows.length ? dparts(rows[rows.length-1].d) : null;
   document.getElementById("dashBalanceSub").textContent = rows.length ? `全${rows.length}件${last ? "　最後の記録 "+last.md+"（"+last.w+"）" : ""}` : "まだ記録がありません";
+  // 定期預金（預入中だけ。決算書の「財産合計」と同じ数え方）
+  const deps = (data.deposits||[]).filter(d=>d.status==="預入中");
+  const depTotal = deps.reduce((s,d)=>s+(Number(d.amount)||0),0);
+  const depEl = document.getElementById("dashDeposit");
+  if(depEl){
+    if(deps.length){ depEl.style.display=""; depEl.innerHTML = `定期預金 <b>${yen(depTotal)}</b>（${deps.length}件）　／　合わせて <b>${yen(bal+depTotal)}</b>`; }
+    else depEl.style.display="none";
+  }
   document.getElementById("dashIncome").textContent = yen(inc);
   document.getElementById("dashExpense").textContent = yen(out);
   const unpaid = data.members.filter(m=>!m.paid).length;
@@ -1050,9 +1061,9 @@ function renderDeposits(){
       <td class='center'><button class='btn btn-danger btn-sm' onclick='delDeposit(${i})'>削除</button></td>
     </tr>`).join("");
 }
-function uD(i,k,v){ data.deposits[i][k]=v; save(); renderDeposits(); }
-function addDeposit(){ data.deposits.push({date:"",bank:"",amount:0,maturity:"",rate:"",matAmount:0,status:"預入中",memo:""}); save(); renderDeposits(); }
-function delDeposit(i){ if(!confirm("この定期預金の記録を削除しますか？")) return; data.deposits.splice(i,1); save(); renderDeposits(); }
+function uD(i,k,v){ data.deposits[i][k]=v; save(); renderDeposits(); renderDashboard(); }
+function addDeposit(){ data.deposits.push({date:"",bank:"",amount:0,maturity:"",rate:"",matAmount:0,status:"預入中",memo:""}); save(); renderDeposits(); renderDashboard(); }
+function delDeposit(i){ if(!confirm("この定期預金の記録を削除しますか？")) return; data.deposits.splice(i,1); save(); renderDeposits(); renderDashboard(); }
 
 // ===== 予算管理 =====
 function execAmount(side, match){
