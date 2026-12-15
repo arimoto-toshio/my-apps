@@ -92,8 +92,8 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sh-nm i{position:absolute;top:-2px;left:50%;transform:translateX(-140%);font-style:normal;font-size:10px;background:var(--gold);color:#3b2c00;border-radius:4px;padding:0 3px;font-family:sans-serif}
 .sh-nm i.nx{background:#dfe7f8;color:var(--blue)}
 .sh-body{display:grid;min-height:60px}
-.sh-col{display:flex;flex-direction:column;align-items:center;gap:6px}
-.sh-b{width:32px;height:32px;border:2px solid #222;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:18px;font-weight:600}
+.sh-col{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:5px}
+.sh-b{width:30px;height:30px;border:2px solid #222;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:18px;font-weight:600}
 .sh-b.side{border:4px double #222}
 .sh-mw{font-size:13px}
 .sh-o,.sh-m,.sh-z{font-size:26px;font-weight:600;height:40px;display:inline-flex;align-items:center;justify-content:center}
@@ -515,18 +515,18 @@ function vPlay(g){
 function vSheet(g,live){
   const t=totals(g), rk=rackNo(g), dir=dirOf(g,rk), nx=live?nextId(g,g.cur):null, n=g.players.length;
   const balls={};g.players.forEach(p=>balls[p.id]=[]);
-  g.events.forEach(e=>{if(e.type==='ball'&&balls[e.who])balls[e.who].push(e);else if(e.type==='masu'&&balls[e.who])balls[e.who].push({masu:1,x:e.rack})});
+  g.events.forEach(e=>{if(e.type==='ball'&&balls[e.who])balls[e.who].push(e);else if(e.type==='masu'&&balls[e.who])balls[e.who].push({masu:1,v:e.v})});
   const cols=`grid-template-columns:repeat(${n},1fr)`;
   const head=(p,tap)=>`<div class="sh-nm ${live&&p.id===g.cur?'cur':''}" ${tap&&live?`onclick="setCur('${p.id}')"`:''}>${live&&p.id===g.cur?'<i>打</i>':live&&p.id===nx&&n>2?'<i class="nx">次</i>':''}<span>${esc(p.name)}</span></div>`;
   const tot=v=>{v=r2(v);return v>0?`<span class="sh-o">${v}</span>`:v<0?`<span class="sh-m">${Math.abs(v)}</span>`:`<span class="sh-z">−</span>`};
   return `<div class="sheet">
    <div class="sh-l"><div class="sh-arrow">${dir<0?'←':'→'}</div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,true)).join('')}</div>
-    <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b ${e.side?'side':''}">${e.ball}</span>`).join('')}</div>`).join('')}</div></div>
+    <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>{const k=Math.max(1,Math.round(e.v));return (e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b">${e.ball}</span>`).repeat(k)}).join('')}</div>`).join('')}</div></div>
    <div class="sh-r"><div class="sh-arrow">&nbsp;</div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,false)).join('')}</div>
     <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${tot(t[p.id])}</div>`).join('')}</div></div>
-  </div>${live?'<div class="muted" style="margin:-4px 0 4px;font-size:12px">名前をタップで打つ人を変更。◎＝サイド。右の○＝勝ち、数字だけ＝負け、−＝0</div>':''}`;
+  </div>${live?'<div class="muted" style="margin:-4px 0 4px;font-size:12px">名前をタップで打つ人を変更。○は点数の数だけ（サイド・マスワリも増える）。右の○＝勝ち、数字だけ＝負け、−＝0</div>':''}`;
 }
 function vLog(g,recentFirst){
   const items=[];let rk=0;
