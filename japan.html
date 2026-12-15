@@ -102,6 +102,8 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sh-rk{display:grid;align-items:center;min-height:36px;position:relative;padding-left:20px}
 .sh-rk::before{content:attr(data-rk);position:absolute;left:0;top:50%;transform:translateY(-50%);font-size:15px;font-weight:700;color:#777;font-family:sans-serif}
 .sh-rk.empty::before{color:#bbb}
+.sh-names{min-height:0;margin-top:2px}
+.sh-names .sh-c{font-size:13px;font-weight:600;color:#444;line-height:1.2;word-break:break-all;padding:0 1px}
 .sh-rk.b5{border-bottom:3px solid #222;padding-bottom:4px;margin-bottom:4px}
 .sh-rk.now{background:#fff3c4;border-radius:6px}
 .sh-c{text-align:center}
@@ -564,7 +566,8 @@ function vSheet(g,live){
     ${(()=>{const rts=rackTotals(g), blk=revN(g)||5, rows=live?Math.max(rts.length,Math.ceil(rts.length/blk)*blk):rts.length;let h='';
       for(let i=0;i<rows;i++){const rt=rts[i];h+=`<div class="sh-rk ${live&&i===rts.length-1?'now':''} ${rt?'':'empty'} ${(i+1)%5===0&&i<rows-1?'b5':''}" style="${cols}" data-rk="${i+1}">${g.players.map(p=>`<div class="sh-c">${rt?tot(rt[p.id]||0):''}</div>`).join('')}</div>`}
       return h})()}
-    ${(rk>1||live)?`<div class="sh-rk sh-sum" style="${cols}">${g.players.map(p=>`<div class="sh-c">${tot(t[p.id])}</div>`).join('')}</div>`:''}</div>
+    ${(rk>1||live)?`<div class="sh-rk sh-sum" style="${cols}">${g.players.map(p=>`<div class="sh-c">${tot(t[p.id])}</div>`).join('')}</div>`:''}
+    <div class="sh-rk sh-names" style="${cols}">${g.players.map(p=>`<div class="sh-c">${esc(p.name)}</div>`).join('')}</div></div>
   </div>${live?'<div class="muted" style="margin:-4px 0 4px;font-size:12px">名前をタップで打つ人を変更。○は点数の数だけ（サイド・マスワリも増える）。右は1ラックごとの点（黄色＝今のラック、二重線の下＝合計）。○＝勝ち、数字だけ＝負け、−＝0</div>':''}`;
 }
 function vLog(g,recentFirst){
