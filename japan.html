@@ -101,6 +101,7 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sh-o{border:2px solid #222;border-radius:50%;min-width:40px;padding:0 4px}
 .sh-rk{display:grid;align-items:center;min-height:36px;position:relative;padding-left:20px}
 .sh-rk::before{content:attr(data-rk);position:absolute;left:0;top:50%;transform:translateY(-50%);font-size:15px;font-weight:700;color:#777;font-family:sans-serif}
+.sh-rk.empty::before{color:#bbb}
 .sh-rk.now{background:#fff3c4;border-radius:6px}
 .sh-c{text-align:center}
 .sh-rk .sh-o,.sh-rk .sh-m,.sh-rk .sh-z{font-size:19px;height:30px}
@@ -559,8 +560,10 @@ function vSheet(g,live){
     <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>{const k=Math.max(1,Math.round(e.v));return (e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b">${e.ball}</span>`).repeat(k)}).join('')}</div>`).join('')}</div></div>
    <div class="sh-r"><div class="sh-arrow"><span class="sh-cap">ラックごと</span></div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,false)).join('')}</div>
-    ${rackTotals(g).map((rt,i,a)=>`<div class="sh-rk ${live&&i===a.length-1?'now':''}" style="${cols}" data-rk="${i+1}">${g.players.map(p=>`<div class="sh-c">${tot(rt[p.id]||0)}</div>`).join('')}</div>`).join('')}
-    ${rk>1?`<div class="sh-rk sh-sum" style="${cols}">${g.players.map(p=>`<div class="sh-c">${tot(t[p.id])}</div>`).join('')}</div>`:''}</div>
+    ${(()=>{const rts=rackTotals(g), blk=revN(g)||5, rows=live?Math.max(rts.length,Math.ceil(rts.length/blk)*blk):rts.length;let h='';
+      for(let i=0;i<rows;i++){const rt=rts[i];h+=`<div class="sh-rk ${live&&i===rts.length-1?'now':''} ${rt?'':'empty'}" style="${cols}" data-rk="${i+1}">${g.players.map(p=>`<div class="sh-c">${rt?tot(rt[p.id]||0):''}</div>`).join('')}</div>`}
+      return h})()}
+    ${(rk>1||live)?`<div class="sh-rk sh-sum" style="${cols}">${g.players.map(p=>`<div class="sh-c">${tot(t[p.id])}</div>`).join('')}</div>`:''}</div>
   </div>${live?'<div class="muted" style="margin:-4px 0 4px;font-size:12px">名前をタップで打つ人を変更。○は点数の数だけ（サイド・マスワリも増える）。右は1ラックごとの点（黄色＝今のラック、二重線の下＝合計）。○＝勝ち、数字だけ＝負け、−＝0</div>':''}`;
 }
 function vLog(g,recentFirst){
