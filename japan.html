@@ -402,15 +402,33 @@ function vSetup(){
      <button class="btn ghost small" onclick="delR(${i})">✕</button></div>${hcEditor('S.roster['+i+']',r,'r'+i)}`).join('');
   h+=`<div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="名前" style="flex:1" onkeydown="if(event.key==='Enter')addR()"><button class="btn" onclick="addR()">追加</button></div>`;
   const tm=tourMembers();
-  if(tm.length)h+=`<div style="margin-top:10px"><div class="muted">ビリヤード大会アプリのメンバーから：</div>${tm.map(n=>`<span class="chip">${esc(n)}<button onclick="addR('${esc(n).replace(/'/g,"\\'")}')">＋</button></span>`).join('')}</div>`;
+  if(tm.length)h+=`<div style="margin-top:10px"><div class="row" style="justify-content:space-between"><span class="muted">ビリヤード大会アプリのメンバーから：</span><button class="btn ghost small" onclick="addAllMembers()">全員を名簿に入れる</button></div>${tm.map(n=>`<span class="chip">${esc(n)}<button onclick="addR('${esc(n).replace(/'/g,"\\'")}')">＋</button></span>`).join('')}</div>`;
   h+=`</div><div class="card"><h2>このゲームのきまり</h2><div class="muted">${ruleSummary(S.rule)}　<a href="#" onclick="tab='rule';render();return false">変える</a></div>
      <div style="margin-top:12px"><button class="btn" style="width:100%;padding:14px;font-size:17px" onclick="startGame()">▶ ゲーム開始（${S.roster.filter(r=>r.on).length}人）</button></div></div>`;
   return h;
 }
+// ビリヤード大会アプリのメンバー：この端末の大会データ＋クラウド（読むだけ）
+const SYNC_URL='https://script.google.com/macros/s/AKfycbxwL19mAenATUMILRsQYrDL0ThjU2C583Cj729OfzNHEH3drMcZCExYULRp4VGOZ11J/exec';
+const MCACHE='billiard_japan_mcache';
+let cloudMembers=[];try{cloudMembers=JSON.parse(localStorage.getItem(MCACHE))||[]}catch(e){}
 function tourMembers(){
-  try{const d=JSON.parse(localStorage.getItem('billiard_tournament_v1'));const have=new Set(S.roster.map(r=>r.name));
-    return (d&&d.members||[]).map(m=>m.name).filter(n=>n&&!have.has(n)).slice(0,40)}catch(e){return[]}
+  let a=[];try{const d=JSON.parse(localStorage.getItem('billiard_tournament_v1'));a=(d&&d.members||[]).map(m=>m.name)}catch(e){}
+  const have=new Set(S.roster.map(r=>r.name)), out=[];
+  a.concat(cloudMembers).forEach(n=>{if(n&&!have.has(n)&&!out.includes(n))out.push(n)});
+  return out.slice(0,60);
 }
+async function loadCloudMembers(){
+  if(!/^https?:|^file:/.test(location.protocol))return;
+  try{
+    const r=await fetch(SYNC_URL+'?action=load&key=billiard_tournament_data',{cache:'no-store'});
+    const j=await r.json();let d=j&&j.data;if(typeof d==='string')d=JSON.parse(d);
+    if(!d||!Array.isArray(d.members))return;
+    const gone=new Set(Object.keys(d.del||{}));
+    const names=d.members.filter(m=>m&&m.name&&!gone.has(m.id)).map(m=>m.name);
+    if(JSON.stringify(names)!==JSON.stringify(cloudMembers)){cloudMembers=names;try{localStorage.setItem(MCACHE,JSON.stringify(names))}catch(e){}if(tab==='play'&&!S.game)render()}
+  }catch(e){}
+}
+function addAllMembers(){const tm=tourMembers();tm.forEach(n=>S.roster.push({name:n,on:false}));save();render();toast(tm.length+'人を名簿に入れました（出る人に✓）')}
 function addR(n){const el=document.getElementById('newName');n=(n||el.value).trim();if(!n)return;if(S.roster.some(r=>r.name===n)){toast('もういます');return}S.roster.push({name:n,on:true});save();render();const e2=document.getElementById('newName');e2&&e2.focus()}
 function delR(i){if(confirm(S.roster[i].name+' さんを名簿から消しますか？')){S.roster.splice(i,1);save();render()}}
 function mvR(i,d){const j=i+d;if(j<0||j>=S.roster.length)return;[S.roster[i],S.roster[j]]=[S.roster[j],S.roster[i]];save();render()}
@@ -530,6 +548,7 @@ function vHist(){
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();scrollTo(0,0)});
 render();
+loadCloudMembers();
 </script>
 </body>
 </html>
