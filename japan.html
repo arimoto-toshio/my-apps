@@ -81,6 +81,24 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .rkpill{display:inline-block;background:var(--gold);color:#3b2c00;border-radius:8px;padding:2px 8px;font-weight:800;margin-right:8px;font-size:14px}
 .hctag{display:inline-block;font-size:11px;background:#e8f0fb;color:var(--blue);border-radius:6px;padding:1px 6px;font-weight:600;margin-top:2px}
 .hcbox{background:#f6f9ff;border:1px solid #dbe5f6;border-radius:10px;padding:10px;margin:4px 0 8px;font-size:14px}
+.sheet{display:grid;grid-template-columns:1.4fr 1fr;background:#fbf7e4;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.15);margin-bottom:12px;font-family:"Klee","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;color:#222;overflow:hidden}
+.sh-l{border-right:2px solid #333;padding:4px 8px 10px}
+.sh-r{padding:4px 8px 10px}
+.sh-arrow{font-size:22px;line-height:1;height:22px;padding-left:20%;font-weight:700}
+.sh-row{display:grid;border-bottom:2px solid #333;padding-bottom:6px;margin-bottom:8px}
+.sh-nm{text-align:center;cursor:pointer;position:relative;padding:4px 0}
+.sh-nm span{writing-mode:vertical-rl;font-size:19px;font-weight:600;letter-spacing:2px;min-height:44px;display:inline-block}
+.sh-nm.cur span{background:linear-gradient(transparent 0%,#ffe066 0%);border-radius:4px}
+.sh-nm i{position:absolute;top:-2px;left:50%;transform:translateX(-140%);font-style:normal;font-size:10px;background:var(--gold);color:#3b2c00;border-radius:4px;padding:0 3px;font-family:sans-serif}
+.sh-nm i.nx{background:#dfe7f8;color:var(--blue)}
+.sh-body{display:grid;min-height:60px}
+.sh-col{display:flex;flex-direction:column;align-items:center;gap:6px}
+.sh-b{width:32px;height:32px;border:2px solid #222;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:18px;font-weight:600}
+.sh-b.side{border:4px double #222}
+.sh-mw{font-size:13px}
+.sh-o,.sh-m,.sh-z{font-size:26px;font-weight:600;height:40px;display:inline-flex;align-items:center;justify-content:center}
+.sh-o{border:2px solid #222;border-radius:50%;min-width:40px;padding:0 4px}
+.sh-yen{font-size:11px;color:var(--sub);font-family:sans-serif}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
 .toast.on{opacity:.92}
 .empty{text-align:center;padding:30px 10px;color:var(--sub)}
@@ -235,7 +253,7 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 <script>
 const KEY='billiard_japan_v1';
 const COLORS={1:'#f4c20d',2:'#1f4fbf',3:'#d42a2a',4:'#6a2c91',5:'#f07c1a',6:'#178a45',7:'#7a1f1f',8:'#111',9:'#f4c20d',10:'#1f4fbf'};
-const DEFAULT_RULE={balls:9,vals:{3:1,5:1,7:1,9:2},side:2,foul:0,foulTo:'next',masu:0,rate:100,breakBy:'winner',rev:5};
+const DEFAULT_RULE={balls:9,vals:{3:1,5:1,7:1,9:2},side:2,foul:0,foulTo:'next',masuX:2,rate:100,breakBy:'winner',rev:5};
 let S=load();
 let tab='play', pocketSide=false;
 
@@ -244,7 +262,7 @@ function load(){
   let d=null;try{d=JSON.parse(localStorage.getItem(KEY))}catch(e){}
   d=d||{};
   d.rule=Object.assign({},DEFAULT_RULE,d.rule||{});d.rule.vals=Object.assign({},d.rule.vals);
-  d.rule.foul=0;if(d.game&&d.game.rule)d.game.rule.foul=0; // ファウルは使わない（2026-12-15）
+  d.rule.foul=0;if(d.rule.masuX===undefined)d.rule.masuX=2;if(d.game&&d.game.rule&&d.game.rule.masuX===undefined)d.game.rule.masuX=2;if(d.game&&d.game.rule)d.game.rule.foul=0; // ファウルは使わない（2026-12-15）
   d.roster=d.roster||[];d.hist=d.hist||[];d.game=d.game||null;
   return d;
 }
@@ -259,7 +277,7 @@ function today(){const d=new Date();return d.getFullYear()+'/'+(d.getMonth()+1)+
 /* ---- 点数の計算 ---- */
 // イベント：{type:'ball',who,ball,side,v} 落とした人が他の全員から v 点ずつ
 //           {type:'foul',who,to,v}  to=相手id（全員払いは to='all'）
-//           {type:'masu',who,v}     マスワリ：全員から v 点ずつ
+//           {type:'masu',who,v,rack} マスワリ：そのラックの点を×倍にする差額を全員から v 点ずつ
 //           {type:'rack',breaker}   ラックの区切り
 function totals(g){
   const t={};g.players.forEach(p=>t[p.id]=0);
@@ -330,7 +348,19 @@ function foul(){
   toast(`ファウル：${to==='all'?'全員':pname(g,to)}へ ${r.foul}点`);
 }
 function miss(){const g=S.game;act(()=>{g.cur=nextId(g,g.cur)})}
-function masu(){const g=S.game;act(()=>{g.events.push({type:'masu',who:g.cur,v:g.rule.masu})});toast('マスワリ！')}
+function masuX(g){const x=g.rule.masuX;return x===undefined?2:x}
+// ひとつ前のラック（最後の玉で終わったもの）の情報
+function prevRack(g){
+  const idx=[];g.events.forEach((e,i)=>{if(e.type==='rack')idx.push(i)});
+  if(idx.length<2)return null;
+  const a=idx[idx.length-2], b=idx[idx.length-1], ev=g.events.slice(a+1,b), no=idx.length-1;
+  const last=ev.find(e=>e.type==='ball'&&e.ball===lastBall(g));if(!last)return null;
+  const v=r2(ev.filter(e=>e.type==='ball'&&e.who===last.who).reduce((s,e)=>s+e.v,0));
+  const cur=g.events.slice(b+1);
+  return {no,who:last.who,v,done:cur.some(e=>e.type==='masu'&&e.rack===no),started:cur.some(e=>e.type==='ball')};
+}
+function masu(){const g=S.game,pr=prevRack(g);if(!pr)return;const add=r2(pr.v*(masuX(g)-1));
+  act(()=>{g.events.push({type:'masu',who:pr.who,v:add,rack:pr.no})});toast(`マスワリ！ ${pname(g,pr.who)}さん ${pr.no}ラック目の点×${masuX(g)}（全員から+${add}点）`)}
 function nextRack(auto){
   const g=S.game;
   const evs=rackEvents(g);
@@ -352,7 +382,7 @@ function undo(){
     if(prev&&prev.type==='ball'&&prev.ball===lastBall(g)){g.events.pop();g.cur=prev.who}
     else g.cur=[...g.events].reverse().find(x=>x.type==='rack').breaker;
   }else if(e.type==='foul'){g.cur=e.who}
-  else{g.cur=e.who}
+  else if(e.type!=='masu'){g.cur=e.who}
   save();render();toast('ひとつ戻しました');
 }
 function setCur(id){act(()=>{S.game.cur=id})}
@@ -449,7 +479,7 @@ function delR(i){if(confirm(S.roster[i].name+' さんを名簿から消します
 function mvR(i,d){const j=i+d;if(j<0||j>=S.roster.length)return;[S.roster[i],S.roster[j]]=[S.roster[j],S.roster[i]];save();render()}
 function ruleSummary(r){
   const pts=Object.entries(r.vals).filter(([b,v])=>v>0).map(([b,v])=>`${b}番${v}点`).join('・');
-  return `${r.balls||9}ボール：${pts}／サイド×${r.side}${r.masu?'／マスワリ+'+r.masu+'点':''}${(r.rev===undefined?5:r.rev)?'／'+(r.rev===undefined?5:r.rev)+'ラックごとに逆回り':''}／1点${r.rate}円`;
+  return `${r.balls||9}ボール：${pts}／サイド×${r.side}${((r.masuX===undefined?2:r.masuX)>1)?'／マスワリ×'+(r.masuX===undefined?2:r.masuX):''}${(r.rev===undefined?5:r.rev)?'／'+(r.rev===undefined?5:r.rev)+'ラックごとに逆回り':''}／1点${r.rate}円`;
 }
 function vPlay(g){
   const t=totals(g), done=pocketed(g), rate=g.rule.rate;
@@ -458,10 +488,7 @@ function vPlay(g){
     <div class="dir ${dir<0?'rev':''}"><div class="dl">${dir<0?'← 逆回り':'順回り →'}</div>
     <div class="ord">打つ順：${seq.map((p,i)=>i===0?'<b>'+esc(p.name)+'</b>':esc(p.name)).join(' → ')} → …</div>
     ${left?`<div class="left">${left===1?'<b>このラックまで</b>。次から'+(dir<0?'順回り':'逆回り'):'あと'+left+'ラックで'+(dir<0?'順回り':'逆回り')+'に（'+(rk+left)+'ラック目から）'}</div>`:''}</div></div>`;
-  h+=`<div class="players">`+g.players.map(p=>`<button class="pl ${p.id===g.cur?'cur':''}" onclick="setCur('${p.id}')">
-     ${p.id===g.cur?'<span class="tag">打つ番</span>':p.id===nx&&g.players.length>2?'<span class="tag nx">次</span>':''}<div class="nm">${esc(p.name)}</div>${hcText(p)?'<div class="hctag">'+hcText(p)+'</div>':''}
-     <div class="pt ${t[p.id]>0?'plus':t[p.id]<0?'minus':''}">${sgn(t[p.id])}<small style="font-size:13px">点</small></div>
-     <div class="yen">${yen(t[p.id]*rate)}</div></button>`).join('')+`</div>`;
+  h+=vSheet(g,true);
   h+=`<div class="table" style="margin-top:12px"><div class="shooter"><span class="rkpill">${rk}ラック目</span>打つ人：<b>${esc(pname(g,g.cur))}</b> さん</div>
     <div class="pocket"><button class="${!pocketSide?'on':''}" onclick="pocketSide=false;render()">コーナー</button><button class="${pocketSide?'on':''}" onclick="pocketSide=true;render()">サイド ×${g.rule.side}</button></div>
     <div class="balls">`;
@@ -472,9 +499,9 @@ function vPlay(g){
     h+=`<button class="ball ${b>=9?'stripe':''} ${done.has(b)?'done':''}" style="background:${COLORS[b]};--c:${COLORS[b]}" onclick="shoot(${b})"><span class="num">${b}</span><span class="val">${val}点</span></button>`;
   }
   h+=`</div><div class="muted" style="color:#cfe;text-align:center;margin-top:8px">落とした点球をタップ（${lastBall(g)}番でラック終了）</div>
+    ${(()=>{const pr=prevRack(g);return masuX(g)>1&&pr&&!pr.done&&!pr.started&&pr.v>0?`<button class="btn" style="width:100%;margin-top:12px;background:var(--gold);color:#3b2c00;white-space:normal;line-height:1.4" onclick="masu()">🎯 ${pr.no}ラック目は ${esc(pname(g,pr.who))}さんのマスワリ（点×${masuX(g)}）</button>`:''})()}
     <div class="acts">
       <button class="btn ghost" onclick="miss()">ミス・交代 ▶</button>
-      ${g.rule.masu?`<button class="btn" style="background:var(--gold);color:#3b2c00" onclick="masu()">マスワリ +${g.rule.masu}</button>`:''}
       <button class="btn ghost" onclick="if(confirm('${lastBall(g)}番なしで次のラックへ進みますか？'))nextRack(false)">次のラックへ</button>
       <button class="btn ghost" onclick="undo()">↩ ひとつ戻す</button>
     </div></div>`;
@@ -484,20 +511,37 @@ function vPlay(g){
   h+=`<div class="row noprint" style="justify-content:space-between"><button class="btn ghost small" onclick="discardGame()">記録せず消す</button><button class="btn" onclick="tab='settle';render()">精算を見る →</button></div>`;
   return h;
 }
+// 紙の点付け表：左＝落とした点球（○）、右＝合計（○＝プラス、数字だけ＝マイナス、−＝0）
+function vSheet(g,live){
+  const t=totals(g), rk=rackNo(g), dir=dirOf(g,rk), nx=live?nextId(g,g.cur):null, n=g.players.length;
+  const balls={};g.players.forEach(p=>balls[p.id]=[]);
+  g.events.forEach(e=>{if(e.type==='ball'&&balls[e.who])balls[e.who].push(e);else if(e.type==='masu'&&balls[e.who])balls[e.who].push({masu:1,x:e.rack})});
+  const cols=`grid-template-columns:repeat(${n},1fr)`;
+  const head=(p,tap)=>`<div class="sh-nm ${live&&p.id===g.cur?'cur':''}" ${tap&&live?`onclick="setCur('${p.id}')"`:''}>${live&&p.id===g.cur?'<i>打</i>':live&&p.id===nx&&n>2?'<i class="nx">次</i>':''}<span>${esc(p.name)}</span></div>`;
+  const tot=v=>{v=r2(v);return v>0?`<span class="sh-o">${v}</span>`:v<0?`<span class="sh-m">${Math.abs(v)}</span>`:`<span class="sh-z">−</span>`};
+  return `<div class="sheet">
+   <div class="sh-l"><div class="sh-arrow">${dir<0?'←':'→'}</div>
+    <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,true)).join('')}</div>
+    <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b ${e.side?'side':''}">${e.ball}</span>`).join('')}</div>`).join('')}</div></div>
+   <div class="sh-r"><div class="sh-arrow">&nbsp;</div>
+    <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,false)).join('')}</div>
+    <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${tot(t[p.id])}</div>`).join('')}</div></div>
+  </div>${live?'<div class="muted" style="margin:-4px 0 4px;font-size:12px">名前をタップで打つ人を変更。◎＝サイド。右の○＝勝ち、数字だけ＝負け、−＝0</div>':''}`;
+}
 function vLog(g,recentFirst){
   const items=[];let rk=0;
   g.events.forEach(e=>{
     if(e.type==='rack'){rk++;items.push(`<li class="rk"><span>${rk}ラック目${dirOf(g,rk)<0?'（逆回り）':''}</span><span>ブレイク ${esc(pname(g,e.breaker))}</span></li>`)}
     else if(e.type==='ball')items.push(`<li><span>${esc(pname(g,e.who))}　${e.ball}番${e.side?'（サイド）':''}</span><span class="plus">全員から ${e.v}点</span></li>`);
     else if(e.type==='foul')items.push(`<li><span>${esc(pname(g,e.who))}　ファウル</span><span class="minus">${e.to==='all'?'全員':esc(pname(g,e.to))}へ ${e.v}点</span></li>`);
-    else if(e.type==='masu')items.push(`<li><span>${esc(pname(g,e.who))}　マスワリ</span><span class="plus">全員から ${e.v}点</span></li>`);
+    else if(e.type==='masu')items.push(`<li><span>${esc(pname(g,e.who))}　マスワリ${e.rack?'（'+e.rack+'ラック目×'+masuX(g)+'）':''}</span><span class="plus">全員から ${e.v}点</span></li>`);
   });
   if(recentFirst){items.reverse()}
   return `<div class="card"><h2>${recentFirst?'記録（新しい順）':'記録'}</h2><ul class="log">${items.join('')}</ul></div>`;
 }
 function vSettleOf(g,t){
   const rate=g.rule.rate, tr=transfers(t,g);
-  let h=`<div class="card"><h2>${g.date}　${rackNo(g)}ラック　1点${rate}円</h2><table class="st"><tr><th>名前</th><th>点</th><th>金額</th></tr>`;
+  let h=`<div class="card"><h2>${g.date}　${rackNo(g)}ラック　1点${rate}円</h2>${vSheet(g,false)}<table class="st"><tr><th>名前</th><th>点</th><th>金額</th></tr>`;
   [...g.players].sort((a,b)=>t[b.id]-t[a.id]).forEach(p=>{h+=`<tr><td>${esc(p.name)}</td><td class="${t[p.id]>0?'plus':t[p.id]<0?'minus':''}">${sgn(t[p.id])}</td><td class="${t[p.id]>0?'plus':t[p.id]<0?'minus':''}"><b>${yen(t[p.id]*rate)}</b></td></tr>`});
   h+=`</table>`;
   h+=`<h2 style="margin-top:14px">払い方（いちばん少ない受け渡し）</h2>`;
@@ -524,11 +568,11 @@ function vRule(){
   h+=`<div class="muted">0点＝点球ではない。${(r.balls||9)}番を落とすとラック終了。9ボールのふつうは 3・5・7番1点、9番2点（5-9なら3と7を0に）。10ボールに切り替えると、9番の点が10番に移ります。</div></div>`;
   h+=`<div class="card"><h2>そのほか</h2>
     <div class="setrow"><span>サイドポケットに入れたら</span><span>×<input type="number" min="1" value="${r.side}" onchange="setR('side',this.value)"></span></div>
-    <div class="setrow"><span>マスワリ（ブレイクから取り切り）</span><span>+<input type="number" min="0" value="${r.masu}" onchange="setR('masu',this.value)"> 点</span></div>
+    <div class="setrow"><span>マスワリ（ブレイクから取り切り）</span><span>そのラックの点 ×<input type="number" min="1" value="${r.masuX===undefined?2:r.masuX}" onchange="setR('masuX',this.value)"></span></div>
     <div class="setrow"><span>次のラックのブレイク</span><select onchange="S.rule.breakBy=this.value;save();render()"><option value="winner" ${r.breakBy==='winner'?'selected':''}>${r.balls||9}番を落とした人</option><option value="order" ${r.breakBy==='order'?'selected':''}>順番に回す</option></select></div>
     <div class="setrow"><span>打つ順が逆になる</span><span><input type="number" min="0" value="${r.rev===undefined?5:r.rev}" onchange="setR('rev',this.value)"> ラックごと</span></div>
     <div class="setrow"><span>1点の金額</span><span><input type="number" min="0" step="10" value="${r.rate}" onchange="setR('rate',this.value)"> 円</span></div>
-    <div class="muted">マスワリ 0＝ボタンを出さない。逆回り 0＝ずっと同じ順。</div></div>`;
+    <div class="muted">マスワリ ×1＝使わない。ラックが終わった直後に「マスワリ」ボタンが出ます。逆回り 0＝ずっと同じ順。</div></div>`;
   h+=`<div class="card"><h2>遊び方（アプリの使い方）</h2><div style="font-size:14px;line-height:1.8">
     ・基本はナインボール（10ボール）と同じ。いちばん小さい番号に当てて、落とせば続けて打てる。<br>
     ・点球を落としたら、その玉をタップ → <b>落とした人が他の全員から</b>その点をもらう。<br>
@@ -549,7 +593,7 @@ function setBalls(n){
   r.balls=n;save();render();toast(n+'ボールにしました（'+n+'番'+r.vals[n]+'点）');
 }
 function setVal(b,v){S.rule.vals[b]=Math.max(0,parseInt(v)||0);save();render()}
-function setR(k,v){S.rule[k]=Math.max(k==='side'?1:0,parseInt(v)||0);save();render()}
+function setR(k,v){S.rule[k]=Math.max((k==='side'||k==='masuX')?1:0,parseInt(v)||0);save();render()}
 let openHist=null;
 function vHist(){
   if(!S.hist.length)return `<div class="card empty">まだきろくはありません。</div>`;
