@@ -153,6 +153,9 @@ table.st th:first-child,table.st td:first-child{text-align:left}
   .pockets{flex-direction:column;gap:6px}
   .pk{flex:none}
 }
+.mbrs{display:flex;gap:6px;justify-content:center;margin-top:6px;flex-wrap:wrap}
+.mbrs button{border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;border-radius:16px;padding:3px 12px;font-size:14px}
+.mbrs button.on{background:var(--gold);color:#3b2c00;border-color:var(--gold);font-weight:700}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
 .toast.on{opacity:.92}
 .empty{text-align:center;padding:30px 10px;color:var(--sub)}
@@ -392,12 +395,20 @@ function pname(g,id){const p=g.players.find(p=>p.id===id);return p?p.name:'?'}
 /* ---- 操作 ---- */
 function act(fn){fn();save();render()}
 function startGame(){
-  const sel=S.roster.filter(r=>r.on), names=sel.map(r=>r.name);
-  if(names.length<2){toast('2人以上えらんでください');return}
-  S.game={id:uid(),date:today(),start:Date.now(),rule:JSON.parse(JSON.stringify(S.rule)),players:sel.map(r=>({id:uid(),name:r.name,mult:r.mult||1,extra:[...(r.extra||[])]})),events:[],cur:null};
+  const sel=S.roster.filter(r=>r.on), names=sel.map(r=>r.name), tn=S.rule.team||0;
+  let players;
+  if(tn>=2){
+    const gs=teamGroups(sel.map(r=>r.name),tn);
+    if(gs.length<2){toast('チームが2つ以上できる人数をえらんでください');return}
+    players=gs.map(ms=>({id:uid(),name:ms.join('・'),members:ms,mi:0,mult:1,extra:[]}));
+  }else{
+    if(names.length<2){toast('2人以上えらんでください');return}
+    players=sel.map(r=>({id:uid(),name:r.name,mult:r.mult||1,extra:[...(r.extra||[])]}));
+  }
+  S.game={id:uid(),date:today(),start:Date.now(),rule:JSON.parse(JSON.stringify(S.rule)),players,events:[],cur:null};
   S.game.cur=S.game.players[0].id;
   S.game.events.push({type:'rack',breaker:S.game.cur});
-  save();render();toast('ゲーム開始！1ラック目のブレイクは '+names[0]+' さん');
+  save();render();toast('ゲーム開始！1ラック目のブレイクは '+shooterName(S.game)+' さん');
 }
 function shoot(b,side){
   if(side!==undefined)pocketSide=!!side;
@@ -415,7 +426,14 @@ function foul(){
   act(()=>{g.events.push({type:'foul',who:g.cur,to,v:r.foul});g.cur=nextId(g,g.cur);});
   toast(`ファウル：${to==='all'?'全員':pname(g,to)}へ ${r.foul}点`);
 }
-function miss(){const g=S.game;act(()=>{g.cur=nextId(g,g.cur)})}
+function miss(){const g=S.game;act(()=>{const p=g.players.find(x=>x.id===g.cur);if(p&&p.members)p.mi=((p.mi||0)+1)%p.members.length;g.cur=nextId(g,g.cur)})}
+// チーム戦：選んだ順に n 人ずつ
+function teamGroups(names,n){const out=[];for(let i=0;i<names.length;i+=n)out.push(names.slice(i,i+n));return out}
+function shooterName(g){const p=g.players.find(x=>x.id===g.cur);if(!p)return '';return p.members?p.members[p.mi||0]:p.name}
+function setMember(i){const g=S.game,p=g.players.find(x=>x.id===g.cur);if(p&&p.members){p.mi=i;save();render()}}
+function drawTeams(){const on=S.roster.filter(r=>r.on);for(let i=on.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[on[i],on[j]]=[on[j],on[i]]}
+  let k=0;S.roster=S.roster.map(r=>r.on?on[k++]:r);save();render();toast('くじで組みました')}
+function setTeam(n){S.rule.team=n;save();render()}
 function masuX(g){const x=g.rule.masuX;return x===undefined?2:x}
 // ひとつ前のラック（最後の玉で終わったもの）の情報
 function prevRack(g){
@@ -495,12 +513,14 @@ function transfers(t,g){
   while(i<db.length&&j<cr.length){const m=r2(Math.min(db[i].v,cr[j].v));if(m>0)out.push({from:db[i].n,to:cr[j].n,v:m});db[i].v=r2(db[i].v-m);cr[j].v=r2(cr[j].v-m);if(db[i].v<=0)i++;if(cr[j].v<=0)j++}
   return out;
 }
+function perPerson(g,t){const out=[];g.players.forEach(p=>{const ms=p.members||[p.name];ms.forEach(m=>out.push({n:m,team:p.members?p.name:'',pt:t[p.id]/ms.length,y:Math.round(t[p.id]*g.rule.rate/ms.length)}))});return out.sort((a,b)=>b.y-a.y)}
 function settleText(g,t){
   const rate=g.rule.rate;
   let s=`🎱 ジャパン ${g.date}（${rackNo(g)}ラック・1点${rate}円）\n`;
   [...g.players].sort((a,b)=>t[b.id]-t[a.id]).forEach(p=>{s+=`${p.name}　${sgn(t[p.id])}点　${yen(t[p.id]*rate)}\n`});
   const tr=transfers(t,g);
   if(tr.length){s+='\n【払い】\n';tr.forEach(x=>s+=`${x.from} → ${x.to}　${Math.round(x.v*rate).toLocaleString()}円\n`)}
+  if(g.players.some(p=>p.members)){s+='\n【1人あたり】\n';perPerson(g,t).forEach(x=>s+=`${x.n}　${yen(x.y)}\n`)}
   const hc=g.players.filter(p=>hcText(p));if(hc.length)s+='\n（ハンデ：'+hc.map(p=>p.name+' '+hcText(p)).join('、')+'）\n';
   return s;
 }
@@ -516,6 +536,17 @@ function render(){
   const m=document.getElementById('main');
   m.innerHTML=tab==='play'?(g?vPlay(g):vSetup()):tab==='settle'?vSettle():tab==='rule'?vRule():vHist();
 }
+function vTeamPick(){
+  const tn=S.rule.team||0, on=S.roster.filter(r=>r.on).map(r=>r.name);
+  let h=`<div class="row" style="margin-bottom:8px"><button class="btn small ${tn<2?'':'ghost'}" onclick="setTeam(0)">個人戦</button><button class="btn small ${tn===2?'':'ghost'}" onclick="setTeam(2)">ダブルス（2人）</button><button class="btn small ${tn>2?'':'ghost'}" onclick="setTeam(${tn>2?tn:3})">チーム（複数人）</button>${tn>2?`<select onchange="setTeam(+this.value)">${[3,4,5,6].map(n=>`<option value="${n}" ${n===tn?'selected':''}>1チーム${n}人</option>`).join('')}</select>`:''}</div>`;
+  if(tn>=2){
+    const gs=teamGroups(on,tn);
+    h+=`<div class="hcbox" style="margin:0 0 8px"><div class="row" style="justify-content:space-between"><b>チーム分け（上の名簿の✓の順に${tn}人ずつ）</b><button class="btn ghost small" onclick="drawTeams()">🎲 くじで組む</button></div>
+      ${gs.length?gs.map((ms,i)=>`<div style="margin-top:4px">${'ABCDEFGHIJ'[i]||i+1}：<b>${ms.map(esc).join('・')}</b>${ms.length<tn?' <span class="minus">（'+ms.length+'人）</span>':''}</div>`).join(''):'<div class="muted">名簿で人をえらんでください</div>'}
+      <div class="muted" style="margin-top:4px">点と払いはチームでまとめて、精算でチームの人数で割ります。打つのはチームの中で交代（ミス・交代のたびに次の人）。</div></div>`;
+  }
+  return h;
+}
 function vSetup(){
   let h=`<div class="card"><h2>メンバーをえらぶ（打つ順に並べる）</h2>`;
   if(!S.roster.length)h+=`<div class="muted">下で名前を足してください。</div>`;
@@ -528,8 +559,8 @@ function vSetup(){
   h+=`<div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="名前" style="flex:1" onkeydown="if(event.key==='Enter')addR()"><button class="btn" onclick="addR()">追加</button></div>`;
   const tm=tourMembers();
   if(tm.length)h+=`<div style="margin-top:10px"><div class="row" style="justify-content:space-between"><span class="muted">ビリヤード大会アプリのメンバーから：</span><button class="btn ghost small" onclick="addAllMembers()">全員を名簿に入れる</button></div>${tm.map(n=>`<span class="chip">${esc(n)}<button onclick="addR('${esc(n).replace(/'/g,"\\'")}')">＋</button></span>`).join('')}</div>`;
-  h+=`</div><div class="card"><h2>このゲームのきまり</h2><div class="row" style="margin-bottom:8px"><button class="btn small ${(S.rule.balls||9)===9?'':'ghost'}" onclick="setBalls(9)">9ボール</button><button class="btn small ${S.rule.balls===10?'':'ghost'}" onclick="setBalls(10)">10ボール</button></div><div class="muted">${ruleSummary(S.rule)}　<a href="#" onclick="tab='rule';render();return false">変える</a></div>
-     <div style="margin-top:12px"><button class="btn" style="width:100%;padding:14px;font-size:17px" onclick="startGame()">▶ ゲーム開始（${S.roster.filter(r=>r.on).length}人）</button></div></div>`;
+  h+=`</div><div class="card"><h2>このゲームのきまり</h2>${vTeamPick()}<div class="row" style="margin-bottom:8px"><button class="btn small ${(S.rule.balls||9)===9?'':'ghost'}" onclick="setBalls(9)">9ボール</button><button class="btn small ${S.rule.balls===10?'':'ghost'}" onclick="setBalls(10)">10ボール</button></div><div class="muted">${ruleSummary(S.rule)}　<a href="#" onclick="tab='rule';render();return false">変える</a></div>
+     <div style="margin-top:12px"><button class="btn" style="width:100%;padding:14px;font-size:17px;white-space:normal" onclick="startGame()">▶ ゲーム開始（${S.roster.filter(r=>r.on).length}人${S.rule.team>=2?'・'+teamGroups(S.roster.filter(r=>r.on).map(r=>r.name),S.rule.team).length+'チーム':''}）</button></div></div>`;
   if(location.hostname!=='arimoto-toshio.github.io')h+=vShare(true);
   return h;
 }
@@ -571,7 +602,7 @@ function delR(i){if(confirm(S.roster[i].name+' さんを名簿から消します
 function mvR(i,d){const j=i+d;if(j<0||j>=S.roster.length)return;[S.roster[i],S.roster[j]]=[S.roster[j],S.roster[i]];save();render()}
 function ruleSummary(r){
   const pts=Object.entries(r.vals).filter(([b,v])=>v>0).map(([b,v])=>`${b}番${v}点`).join('・');
-  return `${r.balls||9}ボール：${pts}／サイド×${r.side}${((r.masuX===undefined?2:r.masuX)>1)?'／マスワリ×'+(r.masuX===undefined?2:r.masuX):''}${(r.rev===undefined?5:r.rev)?'／'+(r.rev===undefined?5:r.rev)+'ラックごとに逆回り':''}／1点${r.rate}円`;
+  return `${r.balls||9}ボール：${pts}／サイド×${r.side}${((r.masuX===undefined?2:r.masuX)>1)?'／マスワリ×'+(r.masuX===undefined?2:r.masuX):''}${r.team>=2?'／'+(r.team===2?'ダブルス':r.team+'人チーム'):''}${(r.rev===undefined?5:r.rev)?'／'+(r.rev===undefined?5:r.rev)+'ラックごとに逆回り':''}／1点${r.rate}円`;
 }
 function vPlay(g){
   const t=totals(g), done=pocketed(g), rate=g.rule.rate;
@@ -581,7 +612,7 @@ function vPlay(g){
     <div class="ord">打つ順：${seq.map((p,i)=>i===0?'<b>'+esc(p.name)+'</b>':esc(p.name)).join(' → ')} → …</div>
     ${left?`<div class="left">${left===1?'<b>このラックまで</b>。次から'+(dir<0?'順回り':'逆回り'):'あと'+left+'ラックで'+(dir<0?'順回り':'逆回り')+'に（'+(rk+left)+'ラック目から）'}</div>`:''}</div></div>`;
   let h=`<div class="playgrid"><div class="pg-l">`+vSheet(g,true)+`</div><div class="pg-r">`+bar;
-  h+=`<div class="table"><div class="shooter"><span class="rkpill">${rk}ラック目</span>打つ人：<b>${esc(pname(g,g.cur))}</b> さん</div>
+  h+=`<div class="table"><div class="shooter"><span class="rkpill">${rk}ラック目</span>打つ人：<b>${esc(shooterName(g))}</b> さん${(()=>{const p=g.players.find(x=>x.id===g.cur);return p&&p.members?`<div class="mbrs">${p.members.map((m,i)=>`<button class="${i===(p.mi||0)?'on':''}" onclick="setMember(${i})">${esc(m)}</button>`).join('')}</div>`:''})()}</div>
     <div class="pockets">`;
   const cp=g.players.find(x=>x.id===g.cur), rev=rackEvents(g);
   [[false,'コーナー'],[true,'サイド ×'+g.rule.side]].forEach(([sd,lab])=>{
@@ -666,7 +697,8 @@ function vSettleOf(g,t){
   let h=`<div class="card"><h2>${g.date}　${rackNo(g)}ラック　1点${rate}円</h2>${vSheet(g,false)}<table class="st"><tr><th>名前</th><th>点</th><th>金額</th></tr>`;
   [...g.players].sort((a,b)=>t[b.id]-t[a.id]).forEach(p=>{h+=`<tr><td>${esc(p.name)}</td><td class="${t[p.id]>0?'plus':t[p.id]<0?'minus':''}">${sgn(t[p.id])}</td><td class="${t[p.id]>0?'plus':t[p.id]<0?'minus':''}"><b>${yen(t[p.id]*rate)}</b></td></tr>`});
   h+=`</table>`;
-  h+=`<h2 style="margin-top:14px">払い方（いちばん少ない受け渡し）</h2>`;
+  if(g.players.some(p=>p.members))h+=`<h2 style="margin-top:14px">1人あたり（チームの人数で割る）</h2><table class="st"><tr><th>名前</th><th>チーム</th><th>金額</th></tr>${perPerson(g,t).map(x=>`<tr><td>${esc(x.n)}</td><td class="muted">${esc(x.team)}</td><td class="${x.y>0?'plus':x.y<0?'minus':''}"><b>${yen(x.y)}</b></td></tr>`).join('')}</table>`;
+  h+=`<h2 style="margin-top:14px">払い方（いちばん少ない受け渡し${g.players.some(p=>p.members)?'・チームごと':''}）</h2>`;
   h+=tr.length?tr.map(x=>`<div class="setrow"><span>${esc(x.from)} → ${esc(x.to)}</span><b>${(x.v*rate).toLocaleString()}円</b></div>`).join(''):`<div class="muted">払いはありません</div>`;
   h+=`<div class="row noprint" style="margin-top:12px"><button class="btn ghost" onclick='copy(${JSON.stringify(settleText(g,t)).replace(/'/g,"&#39;")})'>📋 LINE用にコピー</button><button class="btn ghost" onclick="print()">🖨 印刷</button></div></div>`;
   return h;
@@ -721,12 +753,12 @@ function vHist(){
   if(!S.hist.length)return `<div class="card empty">まだきろくはありません。</div>`;
   // 人ごとの通算
   const tot={};
-  S.hist.forEach(g=>g.players.forEach(p=>{tot[p.name]=tot[p.name]||{pt:0,yen:0,n:0};const v=g.result[p.id]||0;tot[p.name].pt+=v;tot[p.name].yen+=v*g.rule.rate;tot[p.name].n++}));
+  S.hist.forEach(g=>g.players.forEach(p=>{const ms=p.members||[p.name];ms.forEach(m=>{tot[m]=tot[m]||{pt:0,yen:0,n:0};const v=(g.result[p.id]||0)/ms.length;tot[m].pt=r2(tot[m].pt+v);tot[m].yen+=v*g.rule.rate;tot[m].n++})}));
   let h=`<div class="card"><h2>通算（${S.hist.length}回）</h2><table class="st"><tr><th>名前</th><th>回数</th><th>点</th><th>金額</th></tr>`+
     Object.entries(tot).sort((a,b)=>b[1].yen-a[1].yen).map(([n,o])=>`<tr><td>${esc(n)}</td><td>${o.n}</td><td>${sgn(o.pt)}</td><td class="${o.yen>0?'plus':o.yen<0?'minus':''}"><b>${yen(o.yen)}</b></td></tr>`).join('')+`</table></div>`;
   S.hist.forEach((g,i)=>{
     const win=[...g.players].sort((a,b)=>g.result[b.id]-g.result[a.id])[0];
-    h+=`<div class="card"><div class="row" style="justify-content:space-between" onclick="openHist=openHist===${i}?null:${i};render()"><div><b>${g.date}</b>　${g.players.length}人・${rackNo(g)}ラック<div class="muted">勝ち頭：${esc(win.name)} ${yen(g.result[win.id]*g.rule.rate)}</div></div><span>${openHist===i?'▲':'▼'}</span></div>`;
+    h+=`<div class="card"><div class="row" style="justify-content:space-between" onclick="openHist=openHist===${i}?null:${i};render()"><div><b>${g.date}</b>　${g.players.some(p=>p.members)?g.players.length+'チーム':g.players.length+'人'}・${rackNo(g)}ラック<div class="muted">勝ち頭：${esc(win.name)} ${yen(g.result[win.id]*g.rule.rate)}</div></div><span>${openHist===i?'▲':'▼'}</span></div>`;
     if(openHist===i)h+=`<div style="margin-top:10px">${vSettleOf(g,g.result)}${vLog(g,false)}<button class="btn red small" onclick="if(confirm('${g.date} のきろくを消しますか？（元に戻せません）')){S.hist.splice(${i},1);openHist=null;save();render()}">このきろくを消す</button></div>`;
     h+=`</div>`;
   });
