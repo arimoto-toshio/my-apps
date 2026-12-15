@@ -122,6 +122,10 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .pk{flex:1 1 220px;background:rgba(0,0,0,.18);border-radius:12px;padding:8px 6px 12px}
 .pk-lab{text-align:center;font-weight:800;font-size:15px;margin-bottom:8px}
 .pk.side .pk-lab{color:var(--gold)}
+.thbar{display:flex;align-items:center;gap:6px;margin:0 0 8px;flex-wrap:wrap;font-size:13px;color:var(--sub)}
+.thbar button{border:1px solid var(--line);background:#fff;border-radius:18px;padding:4px 10px;font-size:16px;display:inline-flex;align-items:center;gap:3px}
+.thbar button small{font-size:12px;color:var(--ink)}
+.thbar button.on{border-color:var(--felt);box-shadow:0 0 0 2px rgba(13,92,58,.25);background:#f2faf5}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
 .toast.on{opacity:.92}
 .empty{text-align:center;padding:30px 10px;color:var(--sub)}
@@ -558,6 +562,19 @@ function rackTotals(g){
   scored(g).forEach(e=>{const o=out[e.rack-1];if(!o)return;ids.forEach(id=>{if(id!==e.who){o[id]=r2(o[id]-e.v);o[e.who]=r2(o[e.who]+e.v)}})});
   return out;
 }
+// 点付け表の背景（季節）。S.theme に保存（端末ごと）
+const THEMES={
+  paper:{n:'ふつう',i:'📄',bg:'#fbf7e4',svg:''},
+  spring:{n:'春',i:'🌸',bg:'#fdf1f5',svg:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><g fill="#f6b6c8" opacity=".55"><ellipse cx="18" cy="22" rx="7" ry="4" transform="rotate(35 18 22)"/><ellipse cx="80" cy="14" rx="6" ry="3.5" transform="rotate(-20 80 14)"/><ellipse cx="54" cy="66" rx="7" ry="4" transform="rotate(60 54 66)"/><ellipse cx="100" cy="92" rx="6" ry="3.5" transform="rotate(15 100 92)"/><ellipse cx="22" cy="100" rx="5" ry="3" transform="rotate(-45 22 100)"/></g><g fill="#f29bb4" opacity=".5"><circle cx="96" cy="48" r="2"/><circle cx="36" cy="58" r="1.6"/></g></svg>'},
+  summer:{n:'夏',i:'🌊',bg:'#eef8fb',svg:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><path d="M0 40 Q15 30 30 40 T60 40 T90 40 T120 40" fill="none" stroke="#8fd0e6" stroke-width="2.5" opacity=".55"/><path d="M0 52 Q15 44 30 52 T60 52 T90 52 T120 52" fill="none" stroke="#b9e3f0" stroke-width="2" opacity=".6"/><circle cx="20" cy="14" r="2" fill="#8fd0e6" opacity=".5"/><circle cx="84" cy="10" r="1.5" fill="#8fd0e6" opacity=".5"/></svg>'},
+  autumn:{n:'秋',i:'🍁',bg:'#fcf2e4',svg:'<svg xmlns="http://www.w3.org/2000/svg" width="130" height="130"><g opacity=".3"><path d="M24 20 l4 8 8-3-3 8 8 4-8 3 2 8-8-4-3 8-3-8-8 4 2-8-8-3 8-4-3-8 8 3z" fill="#e8853a"/><path d="M92 70 l3 6 6-2-2 6 6 3-6 2 1 6-6-3-2 6-2-6-6 3 1-6-6-2 6-3-2-6 6 2z" fill="#d1492e"/><ellipse cx="96" cy="22" rx="8" ry="4" transform="rotate(30 96 22)" fill="#e9b23a"/><ellipse cx="36" cy="104" rx="8" ry="4" transform="rotate(-25 36 104)" fill="#c9762e"/></g></svg>'},
+  winter:{n:'冬',i:'⛄',bg:'#f1f6fc',svg:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><g stroke="#a9c6e8" stroke-width="1.6" opacity=".7" stroke-linecap="round"><path d="M24 14v16M16 22h16M18 16l12 12M30 16 18 28"/><path d="M90 70v12M84 76h12M86 72l8 8M94 72l-8 8"/></g><g fill="#c7dbf2" opacity=".8"><circle cx="70" cy="22" r="3"/><circle cx="16" cy="78" r="2.5"/><circle cx="104" cy="30" r="2"/><circle cx="50" cy="104" r="3"/><circle cx="58" cy="56" r="1.8"/></g></svg>'}
+};
+function themeKey(){const k=S.theme;if(k==='auto'){const m=new Date().getMonth()+1;return m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter'}return THEMES[k]?k:'paper'}
+function sheetBg(){const t=THEMES[themeKey()];return `background-color:${t.bg};${t.svg?`background-image:url('data:image/svg+xml,${encodeURIComponent(t.svg)}');`:''}`}
+function setTheme(k){S.theme=k;save();render()}
+function vThemeBar(){const cur=S.theme||'paper';
+  return `<div class="thbar"><span>背景</span>${Object.entries(THEMES).map(([k,t])=>`<button class="${cur===k?'on':''}" onclick="setTheme('${k}')">${t.i}<small>${t.n}</small></button>`).join('')}<button class="${cur==='auto'?'on':''}" onclick="setTheme('auto')">📅<small>自動</small></button></div>`}
 function vSheet(g,live){
   const t=totals(g), rk=rackNo(g), dir=dirOf(g,rk), nx=live?nextId(g,g.cur):null, n=g.players.length;
   const balls={};g.players.forEach(p=>balls[p.id]=[]);
@@ -569,7 +586,7 @@ function vSheet(g,live){
   const left=live?`   <div class="sh-l"><div class="sh-arrow">${dir<0?'←':'→'}${live?`<span class="sh-cap">${rk}ラック目${masuWho(g,rk)?'　<b style="color:var(--red)">マスワリ×'+masuX(g)+'</b>':''}</span>`:''}</div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,true)).join('')}</div>
     <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>{const k=Math.max(1,Math.round(e.v));return (e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b">${e.ball}</span>`).repeat(k)}).join('')}</div>`).join('')}</div></div>`:'';
-  return `<div class="sheet ${live?'':'only-r'}">
+  return `${live?vThemeBar():''}<div class="sheet ${live?'':'only-r'}" style="${sheetBg()}">
    ${left}
    <div class="sh-r"><div class="sh-arrow"><span class="sh-cap">ラックごと</span></div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,false)).join('')}</div>
