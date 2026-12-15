@@ -234,8 +234,8 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 
 <script>
 const KEY='billiard_japan_v1';
-const COLORS={1:'#f4c20d',2:'#1f4fbf',3:'#d42a2a',4:'#6a2c91',5:'#f07c1a',6:'#178a45',7:'#7a1f1f',8:'#111',9:'#f4c20d'};
-const DEFAULT_RULE={vals:{3:1,5:1,7:1,9:2},side:2,foul:1,foulTo:'next',masu:0,rate:100,breakBy:'winner',rev:5};
+const COLORS={1:'#f4c20d',2:'#1f4fbf',3:'#d42a2a',4:'#6a2c91',5:'#f07c1a',6:'#178a45',7:'#7a1f1f',8:'#111',9:'#f4c20d',10:'#1f4fbf'};
+const DEFAULT_RULE={balls:9,vals:{3:1,5:1,7:1,9:2},side:2,foul:0,foulTo:'next',masu:0,rate:100,breakBy:'winner',rev:5};
 let S=load();
 let tab='play', pocketSide=false;
 
@@ -244,6 +244,7 @@ function load(){
   let d=null;try{d=JSON.parse(localStorage.getItem(KEY))}catch(e){}
   d=d||{};
   d.rule=Object.assign({},DEFAULT_RULE,d.rule||{});d.rule.vals=Object.assign({},d.rule.vals);
+  d.rule.foul=0;if(d.game&&d.game.rule)d.game.rule.foul=0; // ファウルは使わない（2026-12-15）
   d.roster=d.roster||[];d.hist=d.hist||[];d.game=d.game||null;
   return d;
 }
@@ -283,7 +284,8 @@ function hcEditor(expr,p,key){
   let h=`<div class="hcbox"><div class="row"><span>落とした時にもらう点</span><select onchange="${expr}.mult=parseFloat(this.value);save();render()">`;
   [0.5,1,1.5,2,3].forEach(m=>h+=`<option value="${m}" ${((p.mult||1)===m)?'selected':''}>×${m}${m===1?'（ふつう）':m<1?'（上手な人）':''}</option>`);
   h+=`</select></div><div class="row" style="margin-top:8px"><span>この人だけ点になる玉（1点）</span></div><div class="row" style="margin-top:4px">`;
-  for(let b=1;b<=8;b++){if(rv[b])continue;const on=(p.extra||[]).includes(b);
+  const rr=(S.game&&expr.startsWith('S.game')?S.game.rule:S.rule);
+  for(let b=1;b<(rr.balls||9);b++){if(rv[b])continue;const on=(p.extra||[]).includes(b);
     h+=`<button class="btn small ${on?'':'ghost'}" onclick="hcToggle('${expr}',${b})">${b}番</button>`}
   h+=`</div><div class="muted" style="margin-top:6px">例：初心者は「×2」や「3・7番も点」、上手な人は「×0.5」</div></div>`;
   return h;
@@ -292,6 +294,7 @@ function hcToggle(expr,b){const p=eval(expr);p.extra=p.extra||[];const i=p.extra
 function rackEvents(g){let i=g.events.length-1;while(i>=0&&g.events[i].type!=='rack')i--;return g.events.slice(i+1)}
 function pocketed(g){return new Set(rackEvents(g).filter(e=>e.type==='ball').map(e=>e.ball))}
 function rackNo(g){return g.events.filter(e=>e.type==='rack').length}
+function lastBall(g){return (g.rule&&g.rule.balls)||9}
 function revN(g){const v=g.rule.rev;return v===undefined?5:v}
 // 何ラック目が逆回りか（revNラックごとに入れ替わる。0＝ずっと順回り）
 function dirOf(g,rk){const n=revN(g);return n>0&&Math.floor((rk-1)/n)%2?-1:1}
@@ -318,7 +321,7 @@ function shoot(b){
   if(!v){toast(`${nm} ${b}番は点になりません`);return}
   toast(`${nm} ${b}番${pocketSide?'（サイド）':''} +${r2(v*(g.players.length-1))}点`);
   pocketSide=false;
-  if(b===9){setTimeout(()=>nextRack(true),50)}
+  if(b===lastBall(g)){setTimeout(()=>nextRack(true),50)}
   else render();
 }
 function foul(){
@@ -331,13 +334,13 @@ function masu(){const g=S.game;act(()=>{g.events.push({type:'masu',who:g.cur,v:g
 function nextRack(auto){
   const g=S.game;
   const evs=rackEvents(g);
-  const nine=evs.find(e=>e.type==='ball'&&e.ball===9);
+  const nine=evs.find(e=>e.type==='ball'&&e.ball===lastBall(g));
   let breaker;
   if(g.rule.breakBy==='winner'&&nine)breaker=nine.who;
   else{const last=[...g.events].reverse().find(e=>e.type==='rack');breaker=nextId(g,last?last.breaker:g.cur,rackNo(g)+1)}
   act(()=>{g.events.push({type:'rack',breaker});g.cur=breaker;});
   const rk=rackNo(g),turned=rk>1&&dirOf(g,rk)!==dirOf(g,rk-1);
-  toast(`${auto?'9番イン！ ':''}${rk}ラック目 ブレイク：${pname(g,breaker)}さん${turned?'　🔄ここから'+(dirOf(g,rk)<0?'逆回り':'順回り'):''}`);
+  toast(`${auto?lastBall(g)+'番イン！ ':''}${rk}ラック目 ブレイク：${pname(g,breaker)}さん${turned?'　🔄ここから'+(dirOf(g,rk)<0?'逆回り':'順回り'):''}`);
 }
 function undo(){
   const g=S.game;if(!g)return;
@@ -346,7 +349,7 @@ function undo(){
   if(e.type==='rack'){
     // 9番で自動で切り替わった場合は9番まで戻す
     const prev=g.events[g.events.length-1];
-    if(prev&&prev.type==='ball'&&prev.ball===9){g.events.pop();g.cur=prev.who}
+    if(prev&&prev.type==='ball'&&prev.ball===lastBall(g)){g.events.pop();g.cur=prev.who}
     else g.cur=[...g.events].reverse().find(x=>x.type==='rack').breaker;
   }else if(e.type==='foul'){g.cur=e.who}
   else{g.cur=e.who}
@@ -387,7 +390,7 @@ function copy(text){
 function render(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   const g=S.game;
-  document.getElementById('hsub').textContent=g?`${g.date}　${rackNo(g)}ラック目　1点${g.rule.rate}円`:'点球（3・5・7・9）を落とすと全員からもらえる';
+  document.getElementById('hsub').textContent=g?`${g.date}　${rackNo(g)}ラック目　1点${g.rule.rate}円　${lastBall(g)}ボール`:'点球を落とすと全員からもらえる';
   const m=document.getElementById('main');
   m.innerHTML=tab==='play'?(g?vPlay(g):vSetup()):tab==='settle'?vSettle():tab==='rule'?vRule():vHist();
 }
@@ -403,7 +406,7 @@ function vSetup(){
   h+=`<div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="名前" style="flex:1" onkeydown="if(event.key==='Enter')addR()"><button class="btn" onclick="addR()">追加</button></div>`;
   const tm=tourMembers();
   if(tm.length)h+=`<div style="margin-top:10px"><div class="row" style="justify-content:space-between"><span class="muted">ビリヤード大会アプリのメンバーから：</span><button class="btn ghost small" onclick="addAllMembers()">全員を名簿に入れる</button></div>${tm.map(n=>`<span class="chip">${esc(n)}<button onclick="addR('${esc(n).replace(/'/g,"\\'")}')">＋</button></span>`).join('')}</div>`;
-  h+=`</div><div class="card"><h2>このゲームのきまり</h2><div class="muted">${ruleSummary(S.rule)}　<a href="#" onclick="tab='rule';render();return false">変える</a></div>
+  h+=`</div><div class="card"><h2>このゲームのきまり</h2><div class="row" style="margin-bottom:8px"><button class="btn small ${(S.rule.balls||9)===9?'':'ghost'}" onclick="setBalls(9)">9ボール</button><button class="btn small ${S.rule.balls===10?'':'ghost'}" onclick="setBalls(10)">10ボール</button></div><div class="muted">${ruleSummary(S.rule)}　<a href="#" onclick="tab='rule';render();return false">変える</a></div>
      <div style="margin-top:12px"><button class="btn" style="width:100%;padding:14px;font-size:17px" onclick="startGame()">▶ ゲーム開始（${S.roster.filter(r=>r.on).length}人）</button></div></div>`;
   if(location.hostname!=='arimoto-toshio.github.io')h+=vShare(true);
   return h;
@@ -446,7 +449,7 @@ function delR(i){if(confirm(S.roster[i].name+' さんを名簿から消します
 function mvR(i,d){const j=i+d;if(j<0||j>=S.roster.length)return;[S.roster[i],S.roster[j]]=[S.roster[j],S.roster[i]];save();render()}
 function ruleSummary(r){
   const pts=Object.entries(r.vals).filter(([b,v])=>v>0).map(([b,v])=>`${b}番${v}点`).join('・');
-  return `${pts}／サイド×${r.side}／ファウル${r.foul}点→${r.foulTo==='all'?'全員':'次の人'}へ${r.masu?'／マスワリ+'+r.masu+'点':''}${(r.rev===undefined?5:r.rev)?'／'+(r.rev===undefined?5:r.rev)+'ラックごとに逆回り':''}／1点${r.rate}円`;
+  return `${r.balls||9}ボール：${pts}／サイド×${r.side}${r.masu?'／マスワリ+'+r.masu+'点':''}${(r.rev===undefined?5:r.rev)?'／'+(r.rev===undefined?5:r.rev)+'ラックごとに逆回り':''}／1点${r.rate}円`;
 }
 function vPlay(g){
   const t=totals(g), done=pocketed(g), rate=g.rule.rate;
@@ -462,22 +465,21 @@ function vPlay(g){
   h+=`<div class="table" style="margin-top:12px"><div class="shooter"><span class="rkpill">${rk}ラック目</span>打つ人：<b>${esc(pname(g,g.cur))}</b> さん</div>
     <div class="pocket"><button class="${!pocketSide?'on':''}" onclick="pocketSide=false;render()">コーナー</button><button class="${pocketSide?'on':''}" onclick="pocketSide=true;render()">サイド ×${g.rule.side}</button></div>
     <div class="balls">`;
-  for(let b=1;b<=9;b++){
+  for(let b=1;b<=lastBall(g);b++){
     const cp=g.players.find(x=>x.id===g.cur), v=baseVal(g,cp,b);
     if(!v)continue;
     const val=r2(v*(pocketSide?g.rule.side:1)*((cp&&cp.mult)||1));
-    h+=`<button class="ball ${b===9?'stripe':''} ${done.has(b)?'done':''}" style="background:${COLORS[b]};--c:${COLORS[b]}" onclick="shoot(${b})"><span class="num">${b}</span><span class="val">${val}点</span></button>`;
+    h+=`<button class="ball ${b>=9?'stripe':''} ${done.has(b)?'done':''}" style="background:${COLORS[b]};--c:${COLORS[b]}" onclick="shoot(${b})"><span class="num">${b}</span><span class="val">${val}点</span></button>`;
   }
-  h+=`</div><div class="muted" style="color:#cfe;text-align:center;margin-top:8px">落とした点球をタップ（9番でラック終了）</div>
+  h+=`</div><div class="muted" style="color:#cfe;text-align:center;margin-top:8px">落とした点球をタップ（${lastBall(g)}番でラック終了）</div>
     <div class="acts">
       <button class="btn ghost" onclick="miss()">ミス・交代 ▶</button>
-      ${g.rule.foul?`<button class="btn red" onclick="foul()">ファウル（${g.rule.foul}点）</button>`:''}
       ${g.rule.masu?`<button class="btn" style="background:var(--gold);color:#3b2c00" onclick="masu()">マスワリ +${g.rule.masu}</button>`:''}
-      <button class="btn ghost" onclick="if(confirm('9番なしで次のラックへ進みますか？'))nextRack(false)">次のラックへ</button>
+      <button class="btn ghost" onclick="if(confirm('${lastBall(g)}番なしで次のラックへ進みますか？'))nextRack(false)">次のラックへ</button>
       <button class="btn ghost" onclick="undo()">↩ ひとつ戻す</button>
     </div></div>`;
   // 打順
-  h+=`<div class="card" style="margin-top:12px"><h2>打つ順（基本）</h2>`+g.players.map((p,i)=>`<div class="setrow rrow"><span style="flex:1 1 150px">${i+1}. ${esc(p.name)}${hcText(p)?' <span class="hctag">'+hcText(p)+'</span>':''}</span><span><button class="btn ${hcOpen==='g'+i?'':'ghost'} small" onclick="hcOpen=hcOpen==='g${i}'?null:'g${i}';render()">ハンデ</button> <button class="btn ghost small" onclick="movePlayer(${i},-1)">▲</button> <button class="btn ghost small" onclick="movePlayer(${i},1)">▼</button></span></div>${hcEditor('S.game.players['+i+']',p,'g'+i)}`).join('')+`<div class="muted" style="margin-top:6px">ここは基本の順番（▲▼で入れ替え）。いまは${dir<0?'<b>逆回り</b>（下から上へ）':'順回り（上から下へ）'}。ファウルは「次の人」に払います。ハンデをゲーム中に変えると、それから後に落とした分だけに効きます</div></div>`;
+  h+=`<div class="card" style="margin-top:12px"><h2>打つ順（基本）</h2>`+g.players.map((p,i)=>`<div class="setrow rrow"><span style="flex:1 1 150px">${i+1}. ${esc(p.name)}${hcText(p)?' <span class="hctag">'+hcText(p)+'</span>':''}</span><span><button class="btn ${hcOpen==='g'+i?'':'ghost'} small" onclick="hcOpen=hcOpen==='g${i}'?null:'g${i}';render()">ハンデ</button> <button class="btn ghost small" onclick="movePlayer(${i},-1)">▲</button> <button class="btn ghost small" onclick="movePlayer(${i},1)">▼</button></span></div>${hcEditor('S.game.players['+i+']',p,'g'+i)}`).join('')+`<div class="muted" style="margin-top:6px">ここは基本の順番（▲▼で入れ替え）。いまは${dir<0?'<b>逆回り</b>（下から上へ）':'順回り（上から下へ）'}。ハンデをゲーム中に変えると、それから後に落とした分だけに効きます</div></div>`;
   h+=vLog(g,true);
   h+=`<div class="row noprint" style="justify-content:space-between"><button class="btn ghost small" onclick="discardGame()">記録せず消す</button><button class="btn" onclick="tab='settle';render()">精算を見る →</button></div>`;
   return h;
@@ -517,29 +519,34 @@ function vRule(){
   const r=S.rule;
   const g=S.game;
   let h=`<div class="card"><h2>点球と点数</h2>`;
-  for(let b=1;b<=9;b++)h+=`<div class="setrow"><span><span class="ball nopt ${b===9?'stripe':''}" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;background:${COLORS[b]};--c:${COLORS[b]}"><span class="num">${b}</span></span>　${b}番</span><span><input type="number" min="0" value="${r.vals[b]||0}" onchange="setVal(${b},this.value)"> 点</span></div>`;
-  h+=`<div class="muted">0点＝点球ではない。愛媛（西日本）のふつうは 3・5・7番1点、9番2点。5-9（ごーきゅー）なら 3と7を0に。</div></div>`;
+  h+=`<div class="setrow"><span><b>使う玉</b></span><span class="row"><button class="btn small ${(r.balls||9)===9?'':'ghost'}" onclick="setBalls(9)">9ボール</button><button class="btn small ${r.balls===10?'':'ghost'}" onclick="setBalls(10)">10ボール</button></span></div>`;
+  for(let b=1;b<=(r.balls||9);b++)h+=`<div class="setrow"><span><span class="ball nopt ${b>=9?'stripe':''}" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;background:${COLORS[b]};--c:${COLORS[b]}"><span class="num">${b}</span></span>　${b}番</span><span><input type="number" min="0" value="${r.vals[b]||0}" onchange="setVal(${b},this.value)"> 点</span></div>`;
+  h+=`<div class="muted">0点＝点球ではない。${(r.balls||9)}番を落とすとラック終了。9ボールのふつうは 3・5・7番1点、9番2点（5-9なら3と7を0に）。10ボールに切り替えると、9番の点が10番に移ります。</div></div>`;
   h+=`<div class="card"><h2>そのほか</h2>
     <div class="setrow"><span>サイドポケットに入れたら</span><span>×<input type="number" min="1" value="${r.side}" onchange="setR('side',this.value)"></span></div>
-    <div class="setrow"><span>ファウルの点</span><span><input type="number" min="0" value="${r.foul}" onchange="setR('foul',this.value)"> 点</span></div>
-    <div class="setrow"><span>ファウルの払い先</span><select onchange="S.rule.foulTo=this.value;save();render()"><option value="next" ${r.foulTo==='next'?'selected':''}>次に打つ人</option><option value="all" ${r.foulTo==='all'?'selected':''}>全員に</option></select></div>
     <div class="setrow"><span>マスワリ（ブレイクから取り切り）</span><span>+<input type="number" min="0" value="${r.masu}" onchange="setR('masu',this.value)"> 点</span></div>
-    <div class="setrow"><span>次のラックのブレイク</span><select onchange="S.rule.breakBy=this.value;save();render()"><option value="winner" ${r.breakBy==='winner'?'selected':''}>9番を落とした人</option><option value="order" ${r.breakBy==='order'?'selected':''}>順番に回す</option></select></div>
+    <div class="setrow"><span>次のラックのブレイク</span><select onchange="S.rule.breakBy=this.value;save();render()"><option value="winner" ${r.breakBy==='winner'?'selected':''}>${r.balls||9}番を落とした人</option><option value="order" ${r.breakBy==='order'?'selected':''}>順番に回す</option></select></div>
     <div class="setrow"><span>打つ順が逆になる</span><span><input type="number" min="0" value="${r.rev===undefined?5:r.rev}" onchange="setR('rev',this.value)"> ラックごと</span></div>
     <div class="setrow"><span>1点の金額</span><span><input type="number" min="0" step="10" value="${r.rate}" onchange="setR('rate',this.value)"> 円</span></div>
-    <div class="muted">ファウル・マスワリは 0＝ボタンを出さない。逆回り 0＝ずっと同じ順。</div></div>`;
+    <div class="muted">マスワリ 0＝ボタンを出さない。逆回り 0＝ずっと同じ順。</div></div>`;
   h+=`<div class="card"><h2>遊び方（アプリの使い方）</h2><div style="font-size:14px;line-height:1.8">
-    ・基本はナインボールと同じ。いちばん小さい番号に当てて、落とせば続けて打てる。<br>
+    ・基本はナインボール（10ボール）と同じ。いちばん小さい番号に当てて、落とせば続けて打てる。<br>
     ・点球を落としたら、その玉をタップ → <b>落とした人が他の全員から</b>その点をもらう。<br>
     ・サイドに落とした時は先に「サイド」を押してから玉をタップ。<br>
-    ・ファウルで落ちた点球は点にならない（タップしない）。ファウルボタンで払い→次の人へ交代。<br>
-    ・9番が落ちたら自動で次のラックへ。間違えたら「↩ ひとつ戻す」。<br>
+    ・ファウルで落ちた点球は点にならない（タップしない）。「ミス・交代」で次の人へ。<br>
+    ・${r.balls||9}番が落ちたら自動で次のラックへ。間違えたら「↩ ひとつ戻す」。<br>
     ・打つ人の札をタップすると打つ人を変えられます。<br>
     ・ルールは店や仲間で違うので、上で合わせてください。</div></div>`;
   if(g)h+=`<div class="card"><h2>いまのゲームにも反映</h2><div class="muted">今のゲームは開始時のきまり（${ruleSummary(g.rule)}）で計算中です。</div><button class="btn small" style="margin-top:8px" onclick="if(confirm('今のゲームの計算もこのきまりに変えますか？（もう記録した分の点数は変わりません）')){S.game.rule=JSON.parse(JSON.stringify(S.rule));save();render();toast('反映しました')}">今のゲームにも使う</button></div>`;
   h+=vShare(false);
   h+=`<div class="row"><button class="btn ghost small" onclick="if(confirm('きまりを最初の状態に戻しますか？')){S.rule=JSON.parse(JSON.stringify(DEFAULT_RULE));save();render()}">最初の状態に戻す</button></div>`;
   return h;
+}
+function setBalls(n){
+  const r=S.rule, old=r.balls||9; if(old===n)return;
+  if(n===10){r.vals[10]=r.vals[9]||2;delete r.vals[9]}
+  else{r.vals[9]=r.vals[10]||2;delete r.vals[10]}
+  r.balls=n;save();render();toast(n+'ボールにしました（'+n+'番'+r.vals[n]+'点）');
 }
 function setVal(b,v){S.rule.vals[b]=Math.max(0,parseInt(v)||0);save();render()}
 function setR(k,v){S.rule[k]=Math.max(k==='side'?1:0,parseInt(v)||0);save();render()}
