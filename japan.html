@@ -83,7 +83,8 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .hcbox{background:#f6f9ff;border:1px solid #dbe5f6;border-radius:10px;padding:10px;margin:4px 0 8px;font-size:14px}
 .sheet{display:grid;grid-template-columns:1.4fr 1fr;background:#fbf7e4;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.15);margin-bottom:12px;font-family:"Klee","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;color:#222;overflow:hidden}
 .sh-l{border-right:2px solid #333;padding:4px 8px 10px}
-.sh-r{padding:4px 8px 10px}
+.sh-r{padding:4px 8px 10px 4px}
+.sh-r .sh-row{padding-left:20px}
 .sh-arrow{font-size:22px;line-height:1;height:22px;padding-left:20%;font-weight:700}
 .sh-row{display:grid;border-bottom:2px solid #333;padding-bottom:6px;margin-bottom:8px}
 .sh-nm{text-align:center;cursor:pointer;position:relative;padding:4px 0}
@@ -98,8 +99,8 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sh-mw{font-size:13px}
 .sh-o,.sh-m,.sh-z{font-size:26px;font-weight:600;height:40px;display:inline-flex;align-items:center;justify-content:center}
 .sh-o{border:2px solid #222;border-radius:50%;min-width:40px;padding:0 4px}
-.sh-rk{display:grid;align-items:center;min-height:34px;position:relative}
-.sh-rk::before{content:attr(data-rk);position:absolute;left:-6px;top:50%;transform:translateY(-50%);font-size:9px;color:#aaa;font-family:sans-serif}
+.sh-rk{display:grid;align-items:center;min-height:36px;position:relative;padding-left:20px}
+.sh-rk::before{content:attr(data-rk);position:absolute;left:0;top:50%;transform:translateY(-50%);font-size:15px;font-weight:700;color:#777;font-family:sans-serif}
 .sh-rk.now{background:#fff3c4;border-radius:6px}
 .sh-c{text-align:center}
 .sh-rk .sh-o,.sh-rk .sh-m,.sh-rk .sh-z{font-size:19px;height:30px}
@@ -107,7 +108,7 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sh-sum{border-top:3px double #333;margin-top:4px;padding-top:4px}
 .sh-sum .sh-o,.sh-sum .sh-m,.sh-sum .sh-z{font-size:24px;height:38px}
 .sh-sum .sh-o{min-width:38px}
-.sh-sum::before{content:"計";font-size:10px;color:#777}
+.sh-sum::before{content:"計";font-size:16px;color:#444}
 .sh-cap{font-size:12px;font-weight:600;color:var(--sub);margin-left:8px;font-family:sans-serif;vertical-align:middle}
 .sh-yen{font-size:11px;color:var(--sub);font-family:sans-serif}
 .ball .cnt{position:absolute;top:2px;right:2px;z-index:4;background:#fff;color:var(--felt);border-radius:9px;font-size:10px;padding:0 4px;line-height:15px;box-shadow:0 1px 2px rgba(0,0,0,.4)}
