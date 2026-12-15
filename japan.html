@@ -117,6 +117,11 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sh-yen{font-size:11px;color:var(--sub);font-family:sans-serif}
 .ball .cnt{position:absolute;top:2px;right:2px;z-index:4;background:#fff;color:var(--felt);border-radius:9px;font-size:10px;padding:0 4px;line-height:15px;box-shadow:0 1px 2px rgba(0,0,0,.4)}
 .btn.gold{background:var(--gold);color:#3b2c00}
+.pockets{display:flex;gap:10px;flex-wrap:wrap}
+.pk{flex:1 1 220px;background:rgba(0,0,0,.18);border-radius:12px;padding:8px 6px 12px}
+.pk.side{background:rgba(232,185,49,.18);border:1px solid rgba(232,185,49,.5)}
+.pk-lab{text-align:center;font-weight:800;font-size:15px;margin-bottom:8px}
+.pk.side .pk-lab{color:var(--gold)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
 .toast.on{opacity:.92}
 .empty{text-align:center;padding:30px 10px;color:var(--sub)}
@@ -361,7 +366,8 @@ function startGame(){
   S.game.events.push({type:'rack',breaker:S.game.cur});
   save();render();toast('ゲーム開始！1ラック目のブレイクは '+names[0]+' さん');
 }
-function shoot(b){
+function shoot(b,side){
+  if(side!==undefined)pocketSide=!!side;
   const g=S.game;
   const v=ballValue(b,pocketSide), nm=pname(g,g.cur);
   if(v)act(()=>{g.events.push({type:'ball',who:g.cur,ball:b,side:pocketSide,v});});
@@ -519,16 +525,19 @@ function vPlay(g){
     ${left?`<div class="left">${left===1?'<b>このラックまで</b>。次から'+(dir<0?'順回り':'逆回り'):'あと'+left+'ラックで'+(dir<0?'順回り':'逆回り')+'に（'+(rk+left)+'ラック目から）'}</div>`:''}</div></div>`;
   h+=vSheet(g,true);
   h+=`<div class="table" style="margin-top:12px"><div class="shooter"><span class="rkpill">${rk}ラック目</span>打つ人：<b>${esc(pname(g,g.cur))}</b> さん</div>
-    <div class="pocket"><button class="${!pocketSide?'on':''}" onclick="pocketSide=false;render()">コーナー</button><button class="${pocketSide?'on':''}" onclick="pocketSide=true;render()">サイド ×${g.rule.side}</button></div>
-    <div class="balls">`;
-  for(let b=1;b<=lastBall(g);b++){
-    const cp=g.players.find(x=>x.id===g.cur), v=baseVal(g,cp,b);
-    if(!v)continue;
-    const val=r2(v*(pocketSide?g.rule.side:1)*((cp&&cp.mult)||1));
-    const cnt=rackEvents(g).filter(e=>e.type==='ball'&&e.ball===b).length;
-    h+=`<button class="ball ${b>=9?'stripe':''}" style="background:${COLORS[b]};--c:${COLORS[b]}" onclick="shoot(${b})"><span class="num">${b}</span><span class="val">${val}点</span>${cnt?`<span class="cnt">✓${cnt>1?cnt:''}</span>`:''}</button>`;
-  }
-  h+=`</div><div class="muted" style="color:#cfe;text-align:center;margin-top:8px">落とした点球をタップ。ラックが終わったら「次のラックへ」</div>
+    <div class="pockets">`;
+  const cp=g.players.find(x=>x.id===g.cur), rev=rackEvents(g);
+  [[false,'コーナー'],[true,'サイド ×'+g.rule.side]].forEach(([sd,lab])=>{
+    h+=`<div class="pk ${sd?'side':''}"><div class="pk-lab">${lab}</div><div class="balls">`;
+    for(let b=1;b<=lastBall(g);b++){
+      const v=baseVal(g,cp,b); if(!v)continue;
+      const val=r2(v*(sd?g.rule.side:1)*((cp&&cp.mult)||1));
+      const cnt=rev.filter(e=>e.type==='ball'&&e.ball===b&&!!e.side===sd).length;
+      h+=`<button class="ball ${b>=9?'stripe':''}" style="background:${COLORS[b]};--c:${COLORS[b]}" onclick="shoot(${b},${sd})"><span class="num">${b}</span><span class="val">${val}点</span>${cnt?`<span class="cnt">✓${cnt>1?cnt:''}</span>`:''}</button>`;
+    }
+    h+=`</div></div>`;
+  });
+  h+=`</div><div class="muted" style="color:#cfe;text-align:center;margin-top:8px">落とした所の玉をタップ。ラックが終わったら「次のラックへ」</div>
     ${masuX(g)>1?(()=>{const mw=masuWho(g,rk);return mw?`<button class="btn gold" style="width:100%;margin-top:12px;white-space:normal;line-height:1.4" onclick="masu()">✓ ${esc(pname(g,mw))}さん マスワリ中（このラックの点×${masuX(g)}）<br><small>押すと取り消し</small></button>`:`<button class="btn ghost" style="width:100%;margin-top:12px;white-space:normal;line-height:1.4" onclick="masu()">🎯 マスワリ（${esc(pname(g,g.cur))}さん・このラックの点×${masuX(g)}）</button>`})():''}
     <div class="acts">
       <button class="btn ghost" onclick="miss()">ミス・交代 ▶</button>
@@ -618,7 +627,7 @@ function vRule(){
   h+=`<div class="card"><h2>遊び方（アプリの使い方）</h2><div style="font-size:14px;line-height:1.8">
     ・基本はナインボール（10ボール）と同じ。いちばん小さい番号に当てて、落とせば続けて打てる。<br>
     ・点球を落としたら、その玉をタップ → <b>落とした人が他の全員から</b>その点をもらう。<br>
-    ・サイドに落とした時は先に「サイド」を押してから玉をタップ。<br>
+    ・サイドに落とした時は「サイド」の段の玉をタップ。<br>
     ・ファウルで落ちた点球は点にならない（タップしない）。「ミス・交代」で次の人へ。<br>
     ・「次のラックへ」を押すまでが1ラック。押し間違えたら「↩ ひとつ戻す」。<br>
     ・打つ人の札をタップすると打つ人を変えられます。<br>
