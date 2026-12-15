@@ -84,6 +84,9 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sheet{display:grid;grid-template-columns:1.4fr 1fr;background:#fbf7e4;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.15);margin-bottom:12px;font-family:"Klee","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;color:#222;overflow:hidden}
 .sh-l{border-right:2px solid #333;padding:4px 8px 10px}
 .sheet.only-r{grid-template-columns:1fr}
+.sheet{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+@media (max-width:520px){.sheet.many:not(.only-r){grid-template-columns:1fr}.sheet.many .sh-l{border-right:0;border-bottom:2px solid #333}}
+.sheet.many .sh-b{width:26px;height:26px;font-size:15px}
 .sh-r{padding:4px 8px 10px 4px}
 .sh-r .sh-row{padding-left:20px}
 .sh-arrow{font-size:22px;line-height:1;height:22px;padding-left:20%;font-weight:700}
@@ -315,17 +318,19 @@ function totals(g){
       else if(t[e.to]!==undefined){t[e.to]+=e.v;t[e.who]-=e.v}
     }
   }
-  scored(g).forEach(e=>ids.forEach(id=>{if(id!==e.who){t[id]=r2(t[id]-e.v);t[e.who]=r2(t[e.who]+e.v)}}));
+  scored(g).forEach(e=>ids.forEach(id=>{if(id!==e.who&&inAt(g,id,e.i)){t[id]=r2(t[id]-e.v);t[e.who]=r2(t[e.who]+e.v)}}));
   return t;
 }
+// その時点で参加していた人（途中参加は p.from＝参加した時の記録の位置。それより前の点は払わない）
+function inAt(g,id,i){const p=g.players.find(x=>x.id===id);return p&&(p.from||0)<=i}
 // 点になった分の一覧（マスワリのラックはその人の点×倍）。{type:'masu',who,rack}＝そのラックはマスワリ。v付きの古い形は足し算
 function scored(g){
   const X=masuX(g), mz={}, out=[]; let k=0;
   g.events.forEach(e=>{if(e.type==='masu'&&e.v===undefined)mz[e.rack]=e.who});
-  g.events.forEach(e=>{
+  g.events.forEach((e,i)=>{
     if(e.type==='rack'){k++;return}
-    if(e.type==='ball'){const m=mz[k]===e.who?X:1;out.push({who:e.who,v:r2(e.v*m),rack:k,ball:e.ball})}
-    else if(e.type==='masu'&&e.v!==undefined)out.push({who:e.who,v:e.v,rack:e.rack||k,masu:1});
+    if(e.type==='ball'){const m=mz[k]===e.who?X:1;out.push({who:e.who,v:r2(e.v*m),rack:k,ball:e.ball,i})}
+    else if(e.type==='masu'&&e.v!==undefined)out.push({who:e.who,v:e.v,rack:e.rack||k,masu:1,i});
   });
   return out;
 }
@@ -432,6 +437,30 @@ function endGame(){
   S.hist.unshift(g);S.game=null;save();tab='hist';render();toast('きろくに残しました');
 }
 function discardGame(){if(confirm('今のゲームを記録せずに消しますか？（元に戻せません）')){S.game=null;save();render()}}
+let joinOpen=false;
+function joinGame(name,pos){
+  const g=S.game;name=(name||'').trim();if(!name)return;
+  if(g.players.some(p=>p.name===name)){toast(name+'さんはもう入っています');return}
+  const r=S.roster.find(x=>x.name===name);if(!r)S.roster.push({name,on:false});
+  const p={id:uid(),name,mult:(r&&r.mult)||1,extra:[...((r&&r.extra)||[])],from:g.events.length,joinRack:rackNo(g)};
+  pos=Math.max(0,Math.min(g.players.length,pos===undefined?g.players.length:pos));
+  g.players.splice(pos,0,p);joinOpen=false;save();render();toast(`${name}さんが${rackNo(g)}ラック目から参加（点は0から）`);
+}
+function vJoin(g){
+  if(!joinOpen)return `<button class="btn ghost small" style="margin-top:8px" onclick="joinOpen=true;render()">＋ 途中参加</button>`;
+  const have=new Set(g.players.map(p=>p.name));
+  const cand=[...S.roster.map(r=>r.name),...tourMembers()].filter((n,i,a)=>n&&!have.has(n)&&a.indexOf(n)===i);
+  const posOpt=g.players.map((p,i)=>`<option value="${i}">${esc(p.name)}さんの前</option>`).join('')+`<option value="${g.players.length}" selected>いちばん後ろ</option>`;
+  return `<div class="hcbox" style="margin-top:8px"><div class="row"><b>途中参加</b><span class="muted">今のラックから参加・点は0から</span></div>
+    <div class="row" style="margin-top:6px"><span>打つ順：</span><select id="joinPos">${posOpt}</select></div>
+    <div class="row" style="margin-top:6px"><input type="text" id="joinName" placeholder="名前" style="flex:1" onkeydown="if(event.key==='Enter')joinGame(this.value,+document.getElementById('joinPos').value)"><button class="btn small" onclick="joinGame(document.getElementById('joinName').value,+document.getElementById('joinPos').value)">参加</button></div>
+    ${cand.length?`<div style="margin-top:6px">${cand.map(n=>`<span class="chip">${esc(n)}<button onclick="joinGame('${esc(n).replace(/'/g,"\\'")}',+document.getElementById('joinPos').value)">＋</button></span>`).join('')}</div>`:''}
+    <button class="btn ghost small" style="margin-top:6px" onclick="joinOpen=false;render()">やめる</button></div>`;
+}
+function unjoin(id){const g=S.game,p=g.players.find(x=>x.id===id);if(!p)return;
+  if(g.events.some(e=>e.who===id)){toast('もう点を取っているので外せません');return}
+  if(!confirm(p.name+'さんの途中参加を取り消しますか？'))return;
+  g.players=g.players.filter(x=>x.id!==id);if(g.cur===id)g.cur=g.players[0].id;save();render();toast('取り消しました')}
 function movePlayer(i,d){const p=S.game.players;const j=i+d;if(j<0||j>=p.length)return;act(()=>{[p[i],p[j]]=[p[j],p[i]]})}
 
 /* ---- 精算（だれがだれに払うか） ---- */
@@ -549,7 +578,7 @@ function vPlay(g){
       <button class="btn ghost" onclick="undo()">↩ ひとつ戻す</button>
     </div></div>`;
   // 打順
-  h+=`<div class="card" style="margin-top:12px"><h2>打つ順（基本）</h2>`+g.players.map((p,i)=>`<div class="setrow rrow"><span style="flex:1 1 150px">${i+1}. ${esc(p.name)}${hcText(p)?' <span class="hctag">'+hcText(p)+'</span>':''}</span><span><button class="btn ${hcOpen==='g'+i?'':'ghost'} small" onclick="hcOpen=hcOpen==='g${i}'?null:'g${i}';render()">ハンデ</button> <button class="btn ghost small" onclick="movePlayer(${i},-1)">▲</button> <button class="btn ghost small" onclick="movePlayer(${i},1)">▼</button></span></div>${hcEditor('S.game.players['+i+']',p,'g'+i)}`).join('')+`<div class="muted" style="margin-top:6px">ここは基本の順番（▲▼で入れ替え）。いまは${dir<0?'<b>逆回り</b>（下から上へ）':'順回り（上から下へ）'}。ハンデをゲーム中に変えると、それから後に落とした分だけに効きます</div></div>`;
+  h+=`<div class="card" style="margin-top:12px"><h2>打つ順（基本）</h2>`+g.players.map((p,i)=>`<div class="setrow rrow"><span style="flex:1 1 150px">${i+1}. ${esc(p.name)}${p.joinRack?' <span class="hctag" style="background:#fdeccc;color:#8a5a00">'+p.joinRack+'ラック目から</span> <button class="btn ghost small" onclick="unjoin(\''+p.id+'\')">取消</button>':''}${hcText(p)?' <span class="hctag">'+hcText(p)+'</span>':''}</span><span><button class="btn ${hcOpen==='g'+i?'':'ghost'} small" onclick="hcOpen=hcOpen==='g${i}'?null:'g${i}';render()">ハンデ</button> <button class="btn ghost small" onclick="movePlayer(${i},-1)">▲</button> <button class="btn ghost small" onclick="movePlayer(${i},1)">▼</button></span></div>${hcEditor('S.game.players['+i+']',p,'g'+i)}`).join('')+`<div class="muted" style="margin-top:6px">ここは基本の順番（▲▼で入れ替え）。いまは${dir<0?'<b>逆回り</b>（下から上へ）':'順回り（上から下へ）'}。ハンデをゲーム中に変えると、それから後に落とした分だけに効きます</div>${vJoin(g)}</div>`;
   h+=vLog(g,true);
   h+=`<div class="row noprint" style="justify-content:space-between"><button class="btn ghost small" onclick="discardGame()">記録せず消す</button><button class="btn" onclick="tab='settle';render()">精算を見る →</button></div>`;
   return h;
@@ -559,7 +588,7 @@ function vPlay(g){
 function rackTotals(g){
   const out=[], ids=g.players.map(p=>p.id); let k=-1;
   g.events.forEach(e=>{if(e.type==='rack'){k++;out[k]={};ids.forEach(id=>out[k][id]=0)}});
-  scored(g).forEach(e=>{const o=out[e.rack-1];if(!o)return;ids.forEach(id=>{if(id!==e.who){o[id]=r2(o[id]-e.v);o[e.who]=r2(o[e.who]+e.v)}})});
+  scored(g).forEach(e=>{const o=out[e.rack-1];if(!o)return;ids.forEach(id=>{if(id!==e.who&&inAt(g,id,e.i)){o[id]=r2(o[id]-e.v);o[e.who]=r2(o[e.who]+e.v)}})});
   return out;
 }
 // 点付け表の背景（季節）。S.theme に保存（端末ごと）
@@ -580,18 +609,18 @@ function vSheet(g,live){
   const balls={};g.players.forEach(p=>balls[p.id]=[]);
   // ゲーム中は今のラックの分だけ（次のラックで○はクリア、右の合計は通算）
   scored(g).filter(e=>!live||e.rack===rk).forEach(e=>{if(balls[e.who])balls[e.who].push(e)});
-  const cols=`grid-template-columns:repeat(${n},1fr)`;
+  const cols=`grid-template-columns:repeat(${n},minmax(0,1fr))`;
   const head=(p,tap)=>`<div class="sh-nm ${live&&p.id===g.cur?'cur':''}" ${tap&&live?`onclick="setCur('${p.id}')"`:''}>${live&&p.id===g.cur?'<i>打</i>':live&&p.id===nx&&n>2?'<i class="nx">次</i>':''}<span>${esc(p.name)}</span></div>`;
   const tot=v=>{v=r2(v);return v>0?`<span class="sh-o">${v}</span>`:v<0?`<span class="sh-m">${Math.abs(v)}</span>`:`<span class="sh-z">−</span>`};
   const left=live?`   <div class="sh-l"><div class="sh-arrow">${dir<0?'←':'→'}${live?`<span class="sh-cap">${rk}ラック目${masuWho(g,rk)?'　<b style="color:var(--red)">マスワリ×'+masuX(g)+'</b>':''}</span>`:''}</div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,true)).join('')}</div>
     <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>{const k=Math.max(1,Math.round(e.v));return (e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b">${e.ball}</span>`).repeat(k)}).join('')}</div>`).join('')}</div></div>`:'';
-  return `${live?vThemeBar():''}<div class="sheet ${live?'':'only-r'}" style="${sheetBg()}">
+  return `${live?vThemeBar():''}<div class="sheet ${live?'':'only-r'} ${n>=4?'many':''}" style="${sheetBg()}">
    ${left}
    <div class="sh-r"><div class="sh-arrow"><span class="sh-cap">ラックごと</span></div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,false)).join('')}</div>
     ${(()=>{const rts=rackTotals(g), blk=revN(g)||5, rows=live?Math.max(rts.length,Math.ceil(rts.length/blk)*blk):rts.length;let h='';
-      for(let i=0;i<rows;i++){const rt=rts[i];h+=`<div class="sh-rk ${live&&i===rts.length-1?'now':''} ${rt?'':'empty'} ${(i+1)%5===0&&i<rows-1?'b5':''}" style="${cols}" data-rk="${i+1}">${g.players.map(p=>`<div class="sh-c">${rt?tot(rt[p.id]||0):''}</div>`).join('')}</div>`}
+      for(let i=0;i<rows;i++){const rt=rts[i];h+=`<div class="sh-rk ${live&&i===rts.length-1?'now':''} ${rt?'':'empty'} ${(i+1)%5===0&&i<rows-1?'b5':''}" style="${cols}" data-rk="${i+1}">${g.players.map(p=>`<div class="sh-c">${rt&&!(p.joinRack&&i+1<p.joinRack)?tot(rt[p.id]||0):''}</div>`).join('')}</div>`}
       return h})()}
     ${(rk>1||live)?`<div class="sh-rk sh-sum" style="${cols}">${g.players.map(p=>`<div class="sh-c">${tot(t[p.id])}</div>`).join('')}</div>`:''}
     <div class="sh-rk sh-names" style="${cols}">${g.players.map(p=>`<div class="sh-c">${esc(p.name)}</div>`).join('')}</div></div>
