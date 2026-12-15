@@ -56,7 +56,7 @@ input[type=number]{width:80px}
 .ball.nopt{width:42px;height:42px;font-size:13px}
 .ball.nopt .num{width:22px;height:22px}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
-.acts .btn{padding:13px 6px}
+.acts .btn{padding:13px 6px;white-space:normal}
 .log{list-style:none;margin:0;padding:0;font-size:14px}
 .log li{padding:7px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
 .log li.rk{font-weight:700;color:var(--felt);background:#f4f8f5;padding:5px 8px;border-radius:6px;border:0;margin-top:6px}
@@ -99,6 +99,8 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sh-o,.sh-m,.sh-z{font-size:26px;font-weight:600;height:40px;display:inline-flex;align-items:center;justify-content:center}
 .sh-o{border:2px solid #222;border-radius:50%;min-width:40px;padding:0 4px}
 .sh-yen{font-size:11px;color:var(--sub);font-family:sans-serif}
+.ball .cnt{position:absolute;top:2px;right:2px;z-index:4;background:#fff;color:var(--felt);border-radius:9px;font-size:10px;padding:0 4px;line-height:15px;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.btn.gold{background:var(--gold);color:#3b2c00}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
 .toast.on{opacity:.92}
 .empty{text-align:center;padding:30px 10px;color:var(--sub)}
@@ -333,13 +335,12 @@ function startGame(){
 }
 function shoot(b){
   const g=S.game;
-  if(pocketed(g).has(b)){toast(b+'番はこのラックで落ち済みです');return}
   const v=ballValue(b,pocketSide), nm=pname(g,g.cur);
   if(v)act(()=>{g.events.push({type:'ball',who:g.cur,ball:b,side:pocketSide,v});});
   if(!v){toast(`${nm} ${b}番は点になりません`);return}
   toast(`${nm} ${b}番${pocketSide?'（サイド）':''} +${r2(v*(g.players.length-1))}点`);
   pocketSide=false;
-  if(b===lastBall(g)){setTimeout(()=>nextRack(true),50)}
+  if(v&&b===lastBall(g)){render();toast(`${b}番イン！ ${nm}さん +${r2(v*(g.players.length-1))}点。終わったら「次のラックへ」`)}
   else render();
 }
 function foul(){
@@ -354,7 +355,7 @@ function prevRack(g){
   const idx=[];g.events.forEach((e,i)=>{if(e.type==='rack')idx.push(i)});
   if(idx.length<2)return null;
   const a=idx[idx.length-2], b=idx[idx.length-1], ev=g.events.slice(a+1,b), no=idx.length-1;
-  const last=ev.find(e=>e.type==='ball'&&e.ball===lastBall(g));if(!last)return null;
+  const last=[...ev].reverse().find(e=>e.type==='ball'&&e.ball===lastBall(g));if(!last)return null;
   const v=r2(ev.filter(e=>e.type==='ball'&&e.who===last.who).reduce((s,e)=>s+e.v,0));
   const cur=g.events.slice(b+1);
   return {no,who:last.who,v,done:cur.some(e=>e.type==='masu'&&e.rack===no),started:cur.some(e=>e.type==='ball')};
@@ -364,13 +365,13 @@ function masu(){const g=S.game,pr=prevRack(g);if(!pr)return;const add=r2(pr.v*(m
 function nextRack(auto){
   const g=S.game;
   const evs=rackEvents(g);
-  const nine=evs.find(e=>e.type==='ball'&&e.ball===lastBall(g));
+  const nine=[...evs].reverse().find(e=>e.type==='ball'&&e.ball===lastBall(g));
   let breaker;
   if(g.rule.breakBy==='winner'&&nine)breaker=nine.who;
   else{const last=[...g.events].reverse().find(e=>e.type==='rack');breaker=nextId(g,last?last.breaker:g.cur,rackNo(g)+1)}
   act(()=>{g.events.push({type:'rack',breaker});g.cur=breaker;});
   const rk=rackNo(g),turned=rk>1&&dirOf(g,rk)!==dirOf(g,rk-1);
-  toast(`${auto?lastBall(g)+'番イン！ ':''}${rk}ラック目 ブレイク：${pname(g,breaker)}さん${turned?'　🔄ここから'+(dirOf(g,rk)<0?'逆回り':'順回り'):''}`);
+  toast(`${rk}ラック目 ブレイク：${pname(g,breaker)}さん${turned?'　🔄ここから'+(dirOf(g,rk)<0?'逆回り':'順回り'):''}`);
 }
 function undo(){
   const g=S.game;if(!g)return;
@@ -378,9 +379,7 @@ function undo(){
   const e=g.events.pop();
   if(e.type==='rack'){
     // 9番で自動で切り替わった場合は9番まで戻す
-    const prev=g.events[g.events.length-1];
-    if(prev&&prev.type==='ball'&&prev.ball===lastBall(g)){g.events.pop();g.cur=prev.who}
-    else g.cur=[...g.events].reverse().find(x=>x.type==='rack').breaker;
+    g.cur=[...g.events].reverse().find(x=>x.type==='rack').breaker;
   }else if(e.type==='foul'){g.cur=e.who}
   else if(e.type!=='masu'){g.cur=e.who}
   save();render();toast('ひとつ戻しました');
@@ -496,13 +495,14 @@ function vPlay(g){
     const cp=g.players.find(x=>x.id===g.cur), v=baseVal(g,cp,b);
     if(!v)continue;
     const val=r2(v*(pocketSide?g.rule.side:1)*((cp&&cp.mult)||1));
-    h+=`<button class="ball ${b>=9?'stripe':''} ${done.has(b)?'done':''}" style="background:${COLORS[b]};--c:${COLORS[b]}" onclick="shoot(${b})"><span class="num">${b}</span><span class="val">${val}点</span></button>`;
+    const cnt=rackEvents(g).filter(e=>e.type==='ball'&&e.ball===b).length;
+    h+=`<button class="ball ${b>=9?'stripe':''}" style="background:${COLORS[b]};--c:${COLORS[b]}" onclick="shoot(${b})"><span class="num">${b}</span><span class="val">${val}点</span>${cnt?`<span class="cnt">✓${cnt>1?cnt:''}</span>`:''}</button>`;
   }
-  h+=`</div><div class="muted" style="color:#cfe;text-align:center;margin-top:8px">落とした点球をタップ（${lastBall(g)}番でラック終了）</div>
+  h+=`</div><div class="muted" style="color:#cfe;text-align:center;margin-top:8px">落とした点球をタップ。ラックが終わったら「次のラックへ」</div>
     ${(()=>{const pr=prevRack(g);return masuX(g)>1&&pr&&!pr.done&&!pr.started&&pr.v>0?`<button class="btn" style="width:100%;margin-top:12px;background:var(--gold);color:#3b2c00;white-space:normal;line-height:1.4" onclick="masu()">🎯 ${pr.no}ラック目は ${esc(pname(g,pr.who))}さんのマスワリ（点×${masuX(g)}）</button>`:''})()}
     <div class="acts">
       <button class="btn ghost" onclick="miss()">ミス・交代 ▶</button>
-      <button class="btn ghost" onclick="if(confirm('${lastBall(g)}番なしで次のラックへ進みますか？'))nextRack(false)">次のラックへ</button>
+      <button class="btn ${rackEvents(g).some(e=>e.type==='ball'&&e.ball===lastBall(g))?'gold':'ghost'}" onclick="nextRack(false)">次のラックへ</button>
       <button class="btn ghost" onclick="undo()">↩ ひとつ戻す</button>
     </div></div>`;
   // 打順
@@ -565,7 +565,7 @@ function vRule(){
   let h=`<div class="card"><h2>点球と点数</h2>`;
   h+=`<div class="setrow"><span><b>使う玉</b></span><span class="row"><button class="btn small ${(r.balls||9)===9?'':'ghost'}" onclick="setBalls(9)">9ボール</button><button class="btn small ${r.balls===10?'':'ghost'}" onclick="setBalls(10)">10ボール</button></span></div>`;
   for(let b=1;b<=(r.balls||9);b++)h+=`<div class="setrow"><span><span class="ball nopt ${b>=9?'stripe':''}" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;background:${COLORS[b]};--c:${COLORS[b]}"><span class="num">${b}</span></span>　${b}番</span><span><input type="number" min="0" value="${r.vals[b]||0}" onchange="setVal(${b},this.value)"> 点</span></div>`;
-  h+=`<div class="muted">0点＝点球ではない。${(r.balls||9)}番を落とすとラック終了。9ボールのふつうは 3・5・7番1点、9番2点（5-9なら3と7を0に）。10ボールに切り替えると、9番の点が10番に移ります。</div></div>`;
+  h+=`<div class="muted">0点＝点球ではない。ラックは「次のラックへ」を押すまで続きます。9ボールのふつうは 3・5・7番1点、9番2点（5-9なら3と7を0に）。10ボールに切り替えると、9番の点が10番に移ります。</div></div>`;
   h+=`<div class="card"><h2>そのほか</h2>
     <div class="setrow"><span>サイドポケットに入れたら</span><span>×<input type="number" min="1" value="${r.side}" onchange="setR('side',this.value)"></span></div>
     <div class="setrow"><span>マスワリ（ブレイクから取り切り）</span><span>そのラックの点 ×<input type="number" min="1" value="${r.masuX===undefined?2:r.masuX}" onchange="setR('masuX',this.value)"></span></div>
@@ -578,7 +578,7 @@ function vRule(){
     ・点球を落としたら、その玉をタップ → <b>落とした人が他の全員から</b>その点をもらう。<br>
     ・サイドに落とした時は先に「サイド」を押してから玉をタップ。<br>
     ・ファウルで落ちた点球は点にならない（タップしない）。「ミス・交代」で次の人へ。<br>
-    ・${r.balls||9}番が落ちたら自動で次のラックへ。間違えたら「↩ ひとつ戻す」。<br>
+    ・「次のラックへ」を押すまでが1ラック。押し間違えたら「↩ ひとつ戻す」。<br>
     ・打つ人の札をタップすると打つ人を変えられます。<br>
     ・ルールは店や仲間で違うので、上で合わせてください。</div></div>`;
   if(g)h+=`<div class="card"><h2>いまのゲームにも反映</h2><div class="muted">今のゲームは開始時のきまり（${ruleSummary(g.rule)}）で計算中です。</div><button class="btn small" style="margin-top:8px" onclick="if(confirm('今のゲームの計算もこのきまりに変えますか？（もう記録した分の点数は変わりません）')){S.game.rule=JSON.parse(JSON.stringify(S.rule));save();render();toast('反映しました')}">今のゲームにも使う</button></div>`;
