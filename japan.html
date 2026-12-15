@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ジャパン 点数表</title>
+<style>
+:root{--felt:#0d5c3a;--felt2:#0a4a2e;--card:#fff;--ink:#1d2a24;--sub:#6b7a72;--line:#e3e8e5;--gold:#e8b931;--red:#d64541;--blue:#2d6cdf;--plus:#1c8a4e;--minus:#c0392b}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif;background:#eef2ef;color:var(--ink);-webkit-tap-highlight-color:transparent}
+header{background:var(--felt);color:#fff;padding:12px 16px calc(10px);position:sticky;top:0;z-index:10;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+header h1{margin:0;font-size:19px;display:flex;align-items:center;gap:8px}
+header .sub{font-size:12px;opacity:.8;margin-top:2px}
+nav{display:flex;gap:4px;margin-top:10px}
+nav button{flex:1;border:0;border-radius:8px;padding:9px 4px;font-size:14px;font-weight:600;background:rgba(255,255,255,.15);color:#fff}
+nav button.on{background:#fff;color:var(--felt)}
+main{max-width:720px;margin:0 auto;padding:14px 16px 90px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--felt)}
+.btn{border:0;border-radius:10px;padding:10px 14px;font-size:15px;font-weight:600;background:var(--felt);color:#fff}
+.btn.ghost{background:#eef2ef;color:var(--ink)}
+.btn.red{background:var(--red)}
+.btn.small{padding:6px 9px;font-size:13px}
+.btn{white-space:nowrap}
+.setrow>.btn{flex:none}
+.rrow{flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.setrow>.btn.small{padding:6px 7px}
+.btn:disabled{opacity:.4}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=text],input[type=number],select{font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink)}
+input[type=number]{width:80px}
+.muted{color:var(--sub);font-size:13px}
+/* 選手 */
+.players{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
+.pl{border:2px solid var(--line);border-radius:12px;padding:10px;background:#fff;text-align:left;font:inherit;color:inherit;position:relative}
+.pl.cur{border-color:var(--gold);background:#fffbea;box-shadow:0 0 0 3px rgba(232,185,49,.25)}
+.pl .nm{font-weight:700;font-size:16px}
+.pl .pt{font-size:24px;font-weight:800;margin-top:2px}
+.pl .yen{font-size:12px;color:var(--sub)}
+.pl .tag{position:absolute;top:-9px;right:6px;font-size:11px;background:var(--gold);color:#3b2c00;border-radius:6px;padding:2px 6px;font-weight:700}
+.plus{color:var(--plus)}.minus{color:var(--minus)}
+/* 台 */
+.table{background:radial-gradient(ellipse at center,var(--felt) 0%,var(--felt2) 100%);border-radius:16px;padding:14px;color:#fff;border:8px solid #6b3f1f}
+.shooter{font-size:15px;margin-bottom:10px;text-align:center}
+.shooter b{font-size:20px;color:var(--gold)}
+.pocket{display:flex;background:rgba(0,0,0,.25);border-radius:10px;padding:3px;margin:0 auto 12px;max-width:320px}
+.pocket button{flex:1;border:0;border-radius:8px;padding:9px;font-size:15px;font-weight:700;background:transparent;color:#fff}
+.pocket button.on{background:#fff;color:var(--felt)}
+.balls{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.ball{width:58px;height:58px;border-radius:50%;border:0;position:relative;font-weight:800;font-size:17px;color:#111;box-shadow:inset -5px -6px 10px rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.4);overflow:hidden}
+.ball .num{position:relative;z-index:2;background:#fff;border-radius:50%;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center}
+.ball.stripe{background:#fff!important}
+.ball.stripe::before{content:"";position:absolute;left:0;right:0;top:14px;bottom:14px;background:var(--c)}
+.ball .val{position:absolute;bottom:-1px;left:0;right:0;font-size:10px;color:#fff;z-index:3;text-shadow:0 1px 2px #000}
+.ball.done{opacity:.22;filter:grayscale(1)}
+.ball.nopt{width:42px;height:42px;font-size:13px}
+.ball.nopt .num{width:22px;height:22px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.acts .btn{padding:13px 6px}
+.log{list-style:none;margin:0;padding:0;font-size:14px}
+.log li{padding:7px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.log li.rk{font-weight:700;color:var(--felt);background:#f4f8f5;padding:5px 8px;border-radius:6px;border:0;margin-top:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#eef2ef;border-radius:20px;padding:6px 6px 6px 12px;margin:3px;font-size:15px}
+.chip button{border:0;background:#fff;border-radius:50%;width:26px;height:26px;font-size:14px}
+table.st{width:100%;border-collapse:collapse;font-size:15px}
+table.st th,table.st td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}
+table.st th:first-child,table.st td:first-child{text-align:left}
+.setrow{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);gap:10px}
+.setrow:last-child{border:0}
+.rackbar{display:flex;gap:10px;align-items:stretch;margin-bottom:10px}
+.rackbar .rk{background:var(--felt);color:#fff;border-radius:14px;padding:8px 14px;text-align:center;min-width:92px;display:flex;flex-direction:column;justify-content:center}
+.rackbar .rk b{font-size:40px;line-height:1;color:var(--gold)}
+.rackbar .rk small{font-size:12px;opacity:.9}
+.rackbar .dir{flex:1;background:#fff;border-radius:14px;padding:8px 12px;box-shadow:0 1px 3px rgba(0,0,0,.08);border-left:6px solid var(--blue)}
+.rackbar .dir.rev{border-left-color:var(--red);background:#fff5f4}
+.rackbar .dl{font-weight:800;font-size:17px;color:var(--blue)}
+.rackbar .dir.rev .dl{color:var(--red)}
+.rackbar .ord{font-size:14px;margin-top:2px}
+.rackbar .left{font-size:12px;color:var(--sub);margin-top:3px}
+.pl .tag.nx{background:#dfe7f8;color:var(--blue)}
+.rkpill{display:inline-block;background:var(--gold);color:#3b2c00;border-radius:8px;padding:2px 8px;font-weight:800;margin-right:8px;font-size:14px}
+.hctag{display:inline-block;font-size:11px;background:#e8f0fb;color:var(--blue);border-radius:6px;padding:1px 6px;font-weight:600;margin-top:2px}
+.hcbox{background:#f6f9ff;border:1px solid #dbe5f6;border-radius:10px;padding:10px;margin:4px 0 8px;font-size:14px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
+.toast.on{opacity:.92}
+.empty{text-align:center;padding:30px 10px;color:var(--sub)}
+@media print{header nav,.noprint{display:none}}
+</style>
+<!--storageguard:start-->
+<script>
+/* ==== 保存場所見張り（storageguard v2）==== 2026-11-12（v2 2026-12-10 控えの圧縮）
+   Safari の file:// はデスクトップの全HTMLアプリで保存場所（約5MB）を共用している。
+   いっぱいになると保存が黙って失敗し、入力が消えたりクラウドを古い中身で上書きしたりした（ゴルフ・請求書・バイト時間表）。
+   ・保存に失敗したら、どのアプリでも画面の上に赤い帯で知らせる（アプリの動きは変えない＝エラーはそのまま返す）
+   ・開いたときに残りが少なければ、黄色い帯で早めに知らせる
+   ・window.storageReport() で使用量と大きいキーの一覧を返す（ありもと総合の「困ったとき」で表示） */
+(function(){
+  if (window.__storageGuard) return; window.__storageGuard = true;
+  var LS; try { LS = window.localStorage; } catch (e) { return; }
+  if (!LS) return;
+  var orig = Storage.prototype.setItem, origGet = Storage.prototype.getItem;
+  /* ---- v2 2026-12-10: 「元に戻す用の控え」を圧縮して小さく保存する ----
+     控え（*_hist など）はどれも3回分まで減らしたが、データが育って再び満杯に近づいた。
+     下の ZKEYS だけ、保存するときに圧縮（ZP で始まる文字列）、読むときに元へ戻す。アプリから見た中身は同じ。
+     圧縮して元に戻らなければ圧縮しないで保存する（安全側）。本体データ・クラウドに送るキーは対象外。 */
+  var ZP = '\u0001SGZ1:';
+  var ZKEYS = { yakiniku_shiire_hist_v1:1, yakiniku_kinsen_hist_v1:1, yakiniku_monthly_hist_v1:1,
+    yakiniku_shiire_shukei_hist_v1:1, haccp_meat_backups:1, haccp_kanri_backups:1, baito_hist_v1:1,
+    seikyu_hist_v1:1, yakiniku_kinsen_syncbase_v1:1, yakiniku_shiire_syncbase_v1:1 };
+  function bitlen(n){ var b = 1; while ((1 << b) <= n) b++; return b; }
+  function zpack(s){
+    var dict = new Map(), next = 2, out = [], buf = 0, nb = 0, w = -1, i, c, k;
+    function put(v, n){ for (var j = n - 1; j >= 0; j--) { buf = (buf << 1) | ((v >> j) & 1); if (++nb === 15) { out.push(String.fromCharCode(buf + 32)); buf = 0; nb = 0; } } }
+    function single(c){ var sc = dict.get(-1 - c); if (sc === undefined) { put(0, bitlen(next)); put(c, 16); sc = next++; dict.set(-1 - c, sc); } return sc; }
+    for (i = 0; i < s.length; i++) {
+      c = s.charCodeAt(i);
+      if (w < 0) { w = single(c); continue; }
+      k = dict.get(w * 65536 + c);
+      if (k !== undefined) { w = k; continue; }
+      put(w, bitlen(next)); dict.set(w * 65536 + c, next++);
+      w = single(c);
+    }
+    if (w >= 0) { put(w, bitlen(next)); next++; }
+    put(1, bitlen(next));
+    if (nb > 0) out.push(String.fromCharCode((buf << (15 - nb)) + 32));
+    return out.join('');
+  }
+  function zunpack(z){
+    var pos = 0, buf = 0, nb = 0, dict = [], next = 2, pending = -1, prev = '', out = [], code, e;
+    function get(n){ var v = 0; while (n--) { if (nb === 0) { if (pos >= z.length) throw new Error('sgz'); buf = z.charCodeAt(pos++) - 32; nb = 15; } nb--; v = (v << 1) | ((buf >> nb) & 1); } return v; }
+    for (;;) {
+      code = get(bitlen(next));
+      if (code === 1) break;
+      if (code === 0) { e = String.fromCharCode(get(16)); if (pending >= 0) { dict[pending] = prev + e; pending = -1; } dict[next++] = e; continue; }
+      if (code === pending) e = prev + prev.charAt(0); else e = dict[code];
+      if (e === undefined) throw new Error('sgz');
+      if (pending >= 0) { dict[pending] = prev + e.charAt(0); pending = -1; }
+      out.push(e); prev = e; pending = next++;
+    }
+    return out.join('');
+  }
+  function zmaybe(k, v){
+    if (!ZKEYS[k] || typeof v !== 'string' || v.length < 4096 || v.indexOf(ZP) === 0) return v;
+    try { var p = zpack(v); if (p.length < v.length && zunpack(p) === v) return ZP + p; } catch (e) {}
+    return v;
+  }
+  Storage.prototype.getItem = function(k){
+    var v = origGet.call(this, k);
+    if (this === LS && v && v.indexOf(ZP) === 0) { try { return zunpack(v.slice(ZP.length)); } catch (e) { return null; } }
+    return v;
+  };
+  window.__sgz = { pack: zpack, unpack: zunpack };
+  function banner(kind, msg){
+    function put(){
+      var id = 'sg-banner-' + kind, el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('div'); el.id = id;
+        el.style.cssText = 'position:fixed;left:0;right:0;z-index:2147483646;padding:9px 40px 9px 14px;font:700 14px/1.5 -apple-system,"Hiragino Sans",sans-serif;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.25);'
+          + (kind === 'full' ? 'top:0;background:#c0392b;color:#fff;' : 'bottom:0;background:#f6c344;color:#3a2a00;');
+        var x = document.createElement('span'); x.textContent = '×';
+        x.style.cssText = 'position:absolute;right:12px;top:6px;cursor:pointer;font-size:18px;';
+        x.onclick = function(){ el.style.display = 'none'; };
+        el.appendChild(document.createElement('span')); el.appendChild(x);
+        document.body.appendChild(el);
+      }
+      el.firstChild.textContent = msg; el.style.display = 'block';
+    }
+    if (document.body) put(); else document.addEventListener('DOMContentLoaded', put);
+  }
+  Storage.prototype.setItem = function(k, v){
+    try { return orig.call(this, k, this === LS ? zmaybe(k, String(v)) : v); }
+    catch (e) {
+      if (this === LS && e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014)) {
+        banner('full', '⚠ このMacのブラウザの保存場所がいっぱいで、保存できていません。閉じる前にクロコに「保存場所がいっぱい」と伝えてください');
+      }
+      throw e;
+    }
+  };
+  function usage(){
+    var total = 0, list = [];
+    for (var i = 0; i < LS.length; i++) {
+      var k = LS.key(i), v = origGet.call(LS, k) || '';   // 実際に場所を取っている大きさ（圧縮後）
+      var n = (k.length + v.length) * 2; total += n; list.push({ key: k, bytes: n });
+    }
+    list.sort(function(a, b){ return b.bytes - a.bytes; });
+    return { total: total, list: list };
+  }
+  // 空きの見積もり：大きめの書き込みを試して、入る量を半分ずつ探す（すぐ消す）
+  function freeSpace(){
+    var probe = '__sg_probe__', size = 2 * 1024 * 1024, ok = 0;   // 文字数（約4MB）から
+    while (size >= 16 * 1024) {
+      try { orig.call(LS, probe, new Array(size + 1).join('x')); ok = size; LS.removeItem(probe); break; }
+      catch (e) { size = Math.floor(size / 2); }
+    }
+    try { LS.removeItem(probe); } catch (e) {}
+    return ok * 2;   // バイト（UTF-16）
+  }
+  window.storageReport = function(){ var u = usage(); u.free = freeSpace(); return u; };
+  // 開いたとき、まだ圧縮されていない控えがあれば圧縮して置き直す（どのアプリを開いても全部の控えが対象）
+  try {
+    Object.keys(ZKEYS).forEach(function(k){
+      var raw = origGet.call(LS, k);
+      if (!raw || raw.indexOf(ZP) === 0) return;
+      var z = zmaybe(k, raw);
+      if (z !== raw) orig.call(LS, k, z);   // 小さくなる書き換えなので満杯でも入る
+    });
+  } catch (e) {}
+  try {
+    var last = +sessionStorage.getItem('__sg_checked') || 0;
+    if (Date.now() - last > 10 * 60 * 1000) {   // 10分に1回だけ確かめる
+      sessionStorage.setItem('__sg_checked', String(Date.now()));
+      var f = freeSpace();
+      if (f < 600 * 1024) banner('low', '⚠ このMacのブラウザの保存場所が残りわずかです（残り約' + Math.round(f / 1024) + 'KB）。クロコに「保存場所が残りわずか」と伝えてください');
+    }
+  } catch (e) {}
+})();
+
+</script>
+<!--storageguard:end-->
+</head>
+<body>
+<header>
+  <h1>🎱 ジャパン 点数表</h1>
+  <div class="sub" id="hsub"></div>
+  <nav>
+    <button data-tab="play" class="on">ゲーム</button>
+    <button data-tab="settle">精算</button>
+    <button data-tab="rule">ルール</button>
+    <button data-tab="hist">きろく</button>
+  </nav>
+</header>
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+const KEY='billiard_japan_v1';
+const COLORS={1:'#f4c20d',2:'#1f4fbf',3:'#d42a2a',4:'#6a2c91',5:'#f07c1a',6:'#178a45',7:'#7a1f1f',8:'#111',9:'#f4c20d'};
+const DEFAULT_RULE={vals:{3:1,5:1,7:1,9:2},side:2,foul:1,foulTo:'next',masu:0,rate:100,breakBy:'winner',rev:5};
+let S=load();
+let tab='play', pocketSide=false;
+
+function uid(){return Math.random().toString(36).slice(2,9)}
+function load(){
+  let d=null;try{d=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  d=d||{};
+  d.rule=Object.assign({},DEFAULT_RULE,d.rule||{});d.rule.vals=Object.assign({},d.rule.vals);
+  d.roster=d.roster||[];d.hist=d.hist||[];d.game=d.game||null;
+  return d;
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠️ 保存できませんでした（保存場所がいっぱい？）')}}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),1800)}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function r2(n){return Math.round(n*100)/100}
+function yen(n){n=Math.round(n);return (n<0?'−':n>0?'+':'')+Math.abs(n).toLocaleString()+'円'}
+function sgn(n){n=r2(n);return (n>0?'+':n<0?'−':'')+Math.abs(n)}
+function today(){const d=new Date();return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()}
+
+/* ---- 点数の計算 ---- */
+// イベント：{type:'ball',who,ball,side,v} 落とした人が他の全員から v 点ずつ
+//           {type:'foul',who,to,v}  to=相手id（全員払いは to='all'）
+//           {type:'masu',who,v}     マスワリ：全員から v 点ずつ
+//           {type:'rack',breaker}   ラックの区切り
+function totals(g){
+  const t={};g.players.forEach(p=>t[p.id]=0);
+  const ids=g.players.map(p=>p.id);
+  for(const e of g.events){
+    if(e.type==='ball'||e.type==='masu'){ids.forEach(id=>{if(id!==e.who){t[id]-=e.v;t[e.who]+=e.v}})}
+    else if(e.type==='foul'){
+      if(e.to==='all'){ids.forEach(id=>{if(id!==e.who){t[id]+=e.v;t[e.who]-=e.v}})}
+      else if(t[e.to]!==undefined){t[e.to]+=e.v;t[e.who]-=e.v}
+    }
+  }
+  return t;
+}
+// ハンデ：p.mult＝もらう点の倍率、p.extra＝その人だけ点球になる玉（1点）
+function baseVal(g,p,b){return g.rule.vals[b]||((p&&p.extra||[]).includes(b)?1:0)}
+function ballValue(b,side){const g=S.game,p=g.players.find(x=>x.id===g.cur);const v=baseVal(g,p,b)*(side?g.rule.side:1)*((p&&p.mult)||1);return r2(v)}
+function hcText(p){const a=[];if(p.mult&&p.mult!==1)a.push('もらい×'+p.mult);if(p.extra&&p.extra.length)a.push(p.extra.join('・')+'番も点');return a.join('／')}
+let hcOpen=null;
+function hcEditor(expr,p,key){
+  if(hcOpen!==key)return '';
+  const rv=(S.game&&expr.startsWith('S.game')?S.game.rule:S.rule).vals;
+  let h=`<div class="hcbox"><div class="row"><span>落とした時にもらう点</span><select onchange="${expr}.mult=parseFloat(this.value);save();render()">`;
+  [0.5,1,1.5,2,3].forEach(m=>h+=`<option value="${m}" ${((p.mult||1)===m)?'selected':''}>×${m}${m===1?'（ふつう）':m<1?'（上手な人）':''}</option>`);
+  h+=`</select></div><div class="row" style="margin-top:8px"><span>この人だけ点になる玉（1点）</span></div><div class="row" style="margin-top:4px">`;
+  for(let b=1;b<=8;b++){if(rv[b])continue;const on=(p.extra||[]).includes(b);
+    h+=`<button class="btn small ${on?'':'ghost'}" onclick="hcToggle('${expr}',${b})">${b}番</button>`}
+  h+=`</div><div class="muted" style="margin-top:6px">例：初心者は「×2」や「3・7番も点」、上手な人は「×0.5」</div></div>`;
+  return h;
+}
+function hcToggle(expr,b){const p=eval(expr);p.extra=p.extra||[];const i=p.extra.indexOf(b);if(i<0)p.extra.push(b);else p.extra.splice(i,1);p.extra.sort();save();render()}
+function rackEvents(g){let i=g.events.length-1;while(i>=0&&g.events[i].type!=='rack')i--;return g.events.slice(i+1)}
+function pocketed(g){return new Set(rackEvents(g).filter(e=>e.type==='ball').map(e=>e.ball))}
+function rackNo(g){return g.events.filter(e=>e.type==='rack').length}
+function revN(g){const v=g.rule.rev;return v===undefined?5:v}
+// 何ラック目が逆回りか（revNラックごとに入れ替わる。0＝ずっと順回り）
+function dirOf(g,rk){const n=revN(g);return n>0&&Math.floor((rk-1)/n)%2?-1:1}
+function racksLeft(g,rk){const n=revN(g);return n>0?n-((rk-1)%n):0}
+function orderOf(g,rk){return dirOf(g,rk)<0?[...g.players].reverse():g.players}
+function nextId(g,id,rk){rk=rk||rackNo(g);const L=g.players.length,i=g.players.findIndex(p=>p.id===id);return g.players[((i+dirOf(g,rk))%L+L)%L].id}
+function pname(g,id){const p=g.players.find(p=>p.id===id);return p?p.name:'?'}
+
+/* ---- 操作 ---- */
+function act(fn){fn();save();render()}
+function startGame(){
+  const sel=S.roster.filter(r=>r.on), names=sel.map(r=>r.name);
+  if(names.length<2){toast('2人以上えらんでください');return}
+  S.game={id:uid(),date:today(),start:Date.now(),rule:JSON.parse(JSON.stringify(S.rule)),players:sel.map(r=>({id:uid(),name:r.name,mult:r.mult||1,extra:[...(r.extra||[])]})),events:[],cur:null};
+  S.game.cur=S.game.players[0].id;
+  S.game.events.push({type:'rack',breaker:S.game.cur});
+  save();render();toast('ゲーム開始！1ラック目のブレイクは '+names[0]+' さん');
+}
+function shoot(b){
+  const g=S.game;
+  if(pocketed(g).has(b)){toast(b+'番はこのラックで落ち済みです');return}
+  const v=ballValue(b,pocketSide), nm=pname(g,g.cur);
+  if(v)act(()=>{g.events.push({type:'ball',who:g.cur,ball:b,side:pocketSide,v});});
+  if(!v){toast(`${nm} ${b}番は点になりません`);return}
+  toast(`${nm} ${b}番${pocketSide?'（サイド）':''} +${r2(v*(g.players.length-1))}点`);
+  pocketSide=false;
+  if(b===9){setTimeout(()=>nextRack(true),50)}
+  else render();
+}
+function foul(){
+  const g=S.game, r=g.rule, to=r.foulTo==='all'?'all':nextId(g,g.cur);
+  act(()=>{g.events.push({type:'foul',who:g.cur,to,v:r.foul});g.cur=nextId(g,g.cur);});
+  toast(`ファウル：${to==='all'?'全員':pname(g,to)}へ ${r.foul}点`);
+}
+function miss(){const g=S.game;act(()=>{g.cur=nextId(g,g.cur)})}
+function masu(){const g=S.game;act(()=>{g.events.push({type:'masu',who:g.cur,v:g.rule.masu})});toast('マスワリ！')}
+function nextRack(auto){
+  const g=S.game;
+  const evs=rackEvents(g);
+  const nine=evs.find(e=>e.type==='ball'&&e.ball===9);
+  let breaker;
+  if(g.rule.breakBy==='winner'&&nine)breaker=nine.who;
+  else{const last=[...g.events].reverse().find(e=>e.type==='rack');breaker=nextId(g,last?last.breaker:g.cur,rackNo(g)+1)}
+  act(()=>{g.events.push({type:'rack',breaker});g.cur=breaker;});
+  const rk=rackNo(g),turned=rk>1&&dirOf(g,rk)!==dirOf(g,rk-1);
+  toast(`${auto?'9番イン！ ':''}${rk}ラック目 ブレイク：${pname(g,breaker)}さん${turned?'　🔄ここから'+(dirOf(g,rk)<0?'逆回り':'順回り'):''}`);
+}
+function undo(){
+  const g=S.game;if(!g)return;
+  if(g.events.length<=1){toast('もどせるものがありません');return}
+  const e=g.events.pop();
+  if(e.type==='rack'){
+    // 9番で自動で切り替わった場合は9番まで戻す
+    const prev=g.events[g.events.length-1];
+    if(prev&&prev.type==='ball'&&prev.ball===9){g.events.pop();g.cur=prev.who}
+    else g.cur=[...g.events].reverse().find(x=>x.type==='rack').breaker;
+  }else if(e.type==='foul'){g.cur=e.who}
+  else{g.cur=e.who}
+  save();render();toast('ひとつ戻しました');
+}
+function setCur(id){act(()=>{S.game.cur=id})}
+function endGame(){
+  const g=S.game;
+  if(!confirm('このゲームを終わって「きろく」に残しますか？'))return;
+  g.end=Date.now();g.result=totals(g);
+  S.hist.unshift(g);S.game=null;save();tab='hist';render();toast('きろくに残しました');
+}
+function discardGame(){if(confirm('今のゲームを記録せずに消しますか？（元に戻せません）')){S.game=null;save();render()}}
+function movePlayer(i,d){const p=S.game.players;const j=i+d;if(j<0||j>=p.length)return;act(()=>{[p[i],p[j]]=[p[j],p[i]]})}
+
+/* ---- 精算（だれがだれに払うか） ---- */
+function transfers(t,g){
+  const a=g.players.map(p=>({n:p.name,v:t[p.id]}));
+  const cr=a.filter(x=>x.v>0).sort((x,y)=>y.v-x.v), db=a.filter(x=>x.v<0).map(x=>({n:x.n,v:-x.v})).sort((x,y)=>y.v-x.v);
+  const out=[];let i=0,j=0;
+  while(i<db.length&&j<cr.length){const m=r2(Math.min(db[i].v,cr[j].v));if(m>0)out.push({from:db[i].n,to:cr[j].n,v:m});db[i].v=r2(db[i].v-m);cr[j].v=r2(cr[j].v-m);if(db[i].v<=0)i++;if(cr[j].v<=0)j++}
+  return out;
+}
+function settleText(g,t){
+  const rate=g.rule.rate;
+  let s=`🎱 ジャパン ${g.date}（${rackNo(g)}ラック・1点${rate}円）\n`;
+  [...g.players].sort((a,b)=>t[b.id]-t[a.id]).forEach(p=>{s+=`${p.name}　${sgn(t[p.id])}点　${yen(t[p.id]*rate)}\n`});
+  const tr=transfers(t,g);
+  if(tr.length){s+='\n【払い】\n';tr.forEach(x=>s+=`${x.from} → ${x.to}　${Math.round(x.v*rate).toLocaleString()}円\n`)}
+  const hc=g.players.filter(p=>hcText(p));if(hc.length)s+='\n（ハンデ：'+hc.map(p=>p.name+' '+hcText(p)).join('、')+'）\n';
+  return s;
+}
+function copy(text){
+  (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(()=>toast('コピーしました（LINEに貼れます）')).catch(()=>{prompt('コピーしてください',text)});
+}
+
+/* ---- 画面 ---- */
+function render(){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+  const g=S.game;
+  document.getElementById('hsub').textContent=g?`${g.date}　${rackNo(g)}ラック目　1点${g.rule.rate}円`:'点球（3・5・7・9）を落とすと全員からもらえる';
+  const m=document.getElementById('main');
+  m.innerHTML=tab==='play'?(g?vPlay(g):vSetup()):tab==='settle'?vSettle():tab==='rule'?vRule():vHist();
+}
+function vSetup(){
+  let h=`<div class="card"><h2>メンバーをえらぶ（打つ順に並べる）</h2>`;
+  if(!S.roster.length)h+=`<div class="muted">下で名前を足してください。</div>`;
+  h+=S.roster.map((r,i)=>`<div class="setrow rrow">
+     <label class="row" style="flex:1 1 150px;flex-wrap:nowrap;min-width:0"><input type="checkbox" ${r.on?'checked':''} onchange="S.roster[${i}].on=this.checked;save();render()" style="width:22px;height:22px">
+     <span style="font-size:16px">${r.on?'<b>'+(S.roster.filter(x=>x.on).indexOf(r)+1)+'.</b> ':''}${esc(r.name)}${hcText(r)?'<br><span class="hctag">'+hcText(r)+'</span>':''}</span></label>
+     <button class="btn ${hcOpen==='r'+i?'':'ghost'} small" onclick="hcOpen=hcOpen==='r${i}'?null:'r${i}';render()">ハンデ</button>
+     <button class="btn ghost small" onclick="mvR(${i},-1)">▲</button><button class="btn ghost small" onclick="mvR(${i},1)">▼</button>
+     <button class="btn ghost small" onclick="delR(${i})">✕</button></div>${hcEditor('S.roster['+i+']',r,'r'+i)}`).join('');
+  h+=`<div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="名前" style="flex:1" onkeydown="if(event.key==='Enter')addR()"><button class="btn" onclick="addR()">追加</button></div>`;
+  const tm=tourMembers();
+  if(tm.length)h+=`<div style="margin-top:10px"><div class="muted">ビリヤード大会アプリのメンバーから：</div>${tm.map(n=>`<span class="chip">${esc(n)}<button onclick="addR('${esc(n).replace(/'/g,"\\'")}')">＋</button></span>`).join('')}</div>`;
+  h+=`</div><div class="card"><h2>このゲームのきまり</h2><div class="muted">${ruleSummary(S.rule)}　<a href="#" onclick="tab='rule';render();return false">変える</a></div>
+     <div style="margin-top:12px"><button class="btn" style="width:100%;padding:14px;font-size:17px" onclick="startGame()">▶ ゲーム開始（${S.roster.filter(r=>r.on).length}人）</button></div></div>`;
+  return h;
+}
+function tourMembers(){
+  try{const d=JSON.parse(localStorage.getItem('billiard_tournament_v1'));const have=new Set(S.roster.map(r=>r.name));
+    return (d&&d.members||[]).map(m=>m.name).filter(n=>n&&!have.has(n)).slice(0,40)}catch(e){return[]}
+}
+function addR(n){const el=document.getElementById('newName');n=(n||el.value).trim();if(!n)return;if(S.roster.some(r=>r.name===n)){toast('もういます');return}S.roster.push({name:n,on:true});save();render();const e2=document.getElementById('newName');e2&&e2.focus()}
+function delR(i){if(confirm(S.roster[i].name+' さんを名簿から消しますか？')){S.roster.splice(i,1);save();render()}}
+function mvR(i,d){const j=i+d;if(j<0||j>=S.roster.length)return;[S.roster[i],S.roster[j]]=[S.roster[j],S.roster[i]];save();render()}
+function ruleSummary(r){
+  const pts=Object.entries(r.vals).filter(([b,v])=>v>0).map(([b,v])=>`${b}番${v}点`).join('・');
+  return `${pts}／サイド×${r.side}／ファウル${r.foul}点→${r.foulTo==='all'?'全員':'次の人'}へ${r.masu?'／マスワリ+'+r.masu+'点':''}${(r.rev===undefined?5:r.rev)?'／'+(r.rev===undefined?5:r.rev)+'ラックごとに逆回り':''}／1点${r.rate}円`;
+}
+function vPlay(g){
+  const t=totals(g), done=pocketed(g), rate=g.rule.rate;
+  const rk=rackNo(g), dir=dirOf(g,rk), nx=nextId(g,g.cur), left=racksLeft(g,rk), ord=orderOf(g,rk), ci=ord.findIndex(p=>p.id===g.cur), seq=ord.slice(ci).concat(ord.slice(0,ci));
+  let h=`<div class="rackbar"><div class="rk"><small>いま</small><b>${rk}</b><small>ラック目</small></div>
+    <div class="dir ${dir<0?'rev':''}"><div class="dl">${dir<0?'← 逆回り':'順回り →'}</div>
+    <div class="ord">打つ順：${seq.map((p,i)=>i===0?'<b>'+esc(p.name)+'</b>':esc(p.name)).join(' → ')} → …</div>
+    ${left?`<div class="left">${left===1?'<b>このラックまで</b>。次から'+(dir<0?'順回り':'逆回り'):'あと'+left+'ラックで'+(dir<0?'順回り':'逆回り')+'に（'+(rk+left)+'ラック目から）'}</div>`:''}</div></div>`;
+  h+=`<div class="players">`+g.players.map(p=>`<button class="pl ${p.id===g.cur?'cur':''}" onclick="setCur('${p.id}')">
+     ${p.id===g.cur?'<span class="tag">打つ番</span>':p.id===nx&&g.players.length>2?'<span class="tag nx">次</span>':''}<div class="nm">${esc(p.name)}</div>${hcText(p)?'<div class="hctag">'+hcText(p)+'</div>':''}
+     <div class="pt ${t[p.id]>0?'plus':t[p.id]<0?'minus':''}">${sgn(t[p.id])}<small style="font-size:13px">点</small></div>
+     <div class="yen">${yen(t[p.id]*rate)}</div></button>`).join('')+`</div>`;
+  h+=`<div class="table" style="margin-top:12px"><div class="shooter"><span class="rkpill">${rk}ラック目</span>打つ人：<b>${esc(pname(g,g.cur))}</b> さん</div>
+    <div class="pocket"><button class="${!pocketSide?'on':''}" onclick="pocketSide=false;render()">コーナー</button><button class="${pocketSide?'on':''}" onclick="pocketSide=true;render()">サイド ×${g.rule.side}</button></div>
+    <div class="balls">`;
+  for(let b=1;b<=9;b++){
+    const cp=g.players.find(x=>x.id===g.cur), v=baseVal(g,cp,b);
+    if(!v)continue;
+    const val=r2(v*(pocketSide?g.rule.side:1)*((cp&&cp.mult)||1));
+    h+=`<button class="ball ${b===9?'stripe':''} ${done.has(b)?'done':''}" style="background:${COLORS[b]};--c:${COLORS[b]}" onclick="shoot(${b})"><span class="num">${b}</span><span class="val">${val}点</span></button>`;
+  }
+  h+=`</div><div class="muted" style="color:#cfe;text-align:center;margin-top:8px">落とした点球をタップ（9番でラック終了）</div>
+    <div class="acts">
+      <button class="btn ghost" onclick="miss()">ミス・交代 ▶</button>
+      ${g.rule.foul?`<button class="btn red" onclick="foul()">ファウル（${g.rule.foul}点）</button>`:''}
+      ${g.rule.masu?`<button class="btn" style="background:var(--gold);color:#3b2c00" onclick="masu()">マスワリ +${g.rule.masu}</button>`:''}
+      <button class="btn ghost" onclick="if(confirm('9番なしで次のラックへ進みますか？'))nextRack(false)">次のラックへ</button>
+      <button class="btn ghost" onclick="undo()">↩ ひとつ戻す</button>
+    </div></div>`;
+  // 打順
+  h+=`<div class="card" style="margin-top:12px"><h2>打つ順（基本）</h2>`+g.players.map((p,i)=>`<div class="setrow rrow"><span style="flex:1 1 150px">${i+1}. ${esc(p.name)}${hcText(p)?' <span class="hctag">'+hcText(p)+'</span>':''}</span><span><button class="btn ${hcOpen==='g'+i?'':'ghost'} small" onclick="hcOpen=hcOpen==='g${i}'?null:'g${i}';render()">ハンデ</button> <button class="btn ghost small" onclick="movePlayer(${i},-1)">▲</button> <button class="btn ghost small" onclick="movePlayer(${i},1)">▼</button></span></div>${hcEditor('S.game.players['+i+']',p,'g'+i)}`).join('')+`<div class="muted" style="margin-top:6px">ここは基本の順番（▲▼で入れ替え）。いまは${dir<0?'<b>逆回り</b>（下から上へ）':'順回り（上から下へ）'}。ファウルは「次の人」に払います。ハンデをゲーム中に変えると、それから後に落とした分だけに効きます</div></div>`;
+  h+=vLog(g,true);
+  h+=`<div class="row noprint" style="justify-content:space-between"><button class="btn ghost small" onclick="discardGame()">記録せず消す</button><button class="btn" onclick="tab='settle';render()">精算を見る →</button></div>`;
+  return h;
+}
+function vLog(g,recentFirst){
+  const items=[];let rk=0;
+  g.events.forEach(e=>{
+    if(e.type==='rack'){rk++;items.push(`<li class="rk"><span>${rk}ラック目${dirOf(g,rk)<0?'（逆回り）':''}</span><span>ブレイク ${esc(pname(g,e.breaker))}</span></li>`)}
+    else if(e.type==='ball')items.push(`<li><span>${esc(pname(g,e.who))}　${e.ball}番${e.side?'（サイド）':''}</span><span class="plus">全員から ${e.v}点</span></li>`);
+    else if(e.type==='foul')items.push(`<li><span>${esc(pname(g,e.who))}　ファウル</span><span class="minus">${e.to==='all'?'全員':esc(pname(g,e.to))}へ ${e.v}点</span></li>`);
+    else if(e.type==='masu')items.push(`<li><span>${esc(pname(g,e.who))}　マスワリ</span><span class="plus">全員から ${e.v}点</span></li>`);
+  });
+  if(recentFirst){items.reverse()}
+  return `<div class="card"><h2>${recentFirst?'記録（新しい順）':'記録'}</h2><ul class="log">${items.join('')}</ul></div>`;
+}
+function vSettleOf(g,t){
+  const rate=g.rule.rate, tr=transfers(t,g);
+  let h=`<div class="card"><h2>${g.date}　${rackNo(g)}ラック　1点${rate}円</h2><table class="st"><tr><th>名前</th><th>点</th><th>金額</th></tr>`;
+  [...g.players].sort((a,b)=>t[b.id]-t[a.id]).forEach(p=>{h+=`<tr><td>${esc(p.name)}</td><td class="${t[p.id]>0?'plus':t[p.id]<0?'minus':''}">${sgn(t[p.id])}</td><td class="${t[p.id]>0?'plus':t[p.id]<0?'minus':''}"><b>${yen(t[p.id]*rate)}</b></td></tr>`});
+  h+=`</table>`;
+  h+=`<h2 style="margin-top:14px">払い方（いちばん少ない受け渡し）</h2>`;
+  h+=tr.length?tr.map(x=>`<div class="setrow"><span>${esc(x.from)} → ${esc(x.to)}</span><b>${(x.v*rate).toLocaleString()}円</b></div>`).join(''):`<div class="muted">払いはありません</div>`;
+  h+=`<div class="row noprint" style="margin-top:12px"><button class="btn ghost" onclick='copy(${JSON.stringify(settleText(g,t)).replace(/'/g,"&#39;")})'>📋 LINE用にコピー</button><button class="btn ghost" onclick="print()">🖨 印刷</button></div></div>`;
+  return h;
+}
+function vSettle(){
+  const g=S.game;
+  if(!g)return `<div class="card empty">いまゲーム中ではありません。<br>終わったゲームは「きろく」で見られます。</div>`;
+  const t=totals(g);
+  const sum=Object.values(t).reduce((a,b)=>a+b,0);
+  let h=vSettleOf(g,t);
+  if(sum!==0)h+=`<div class="card" style="color:var(--red)">⚠️ 合計が0になりません（${sum}）</div>`;
+  h+=`<div class="row noprint"><button class="btn" style="flex:1;padding:14px" onclick="endGame()">✅ ゲームを終わってきろくに残す</button></div>`;
+  return h;
+}
+function vRule(){
+  const r=S.rule;
+  const g=S.game;
+  let h=`<div class="card"><h2>点球と点数</h2>`;
+  for(let b=1;b<=9;b++)h+=`<div class="setrow"><span><span class="ball nopt ${b===9?'stripe':''}" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;background:${COLORS[b]};--c:${COLORS[b]}"><span class="num">${b}</span></span>　${b}番</span><span><input type="number" min="0" value="${r.vals[b]||0}" onchange="setVal(${b},this.value)"> 点</span></div>`;
+  h+=`<div class="muted">0点＝点球ではない。愛媛（西日本）のふつうは 3・5・7番1点、9番2点。5-9（ごーきゅー）なら 3と7を0に。</div></div>`;
+  h+=`<div class="card"><h2>そのほか</h2>
+    <div class="setrow"><span>サイドポケットに入れたら</span><span>×<input type="number" min="1" value="${r.side}" onchange="setR('side',this.value)"></span></div>
+    <div class="setrow"><span>ファウルの点</span><span><input type="number" min="0" value="${r.foul}" onchange="setR('foul',this.value)"> 点</span></div>
+    <div class="setrow"><span>ファウルの払い先</span><select onchange="S.rule.foulTo=this.value;save();render()"><option value="next" ${r.foulTo==='next'?'selected':''}>次に打つ人</option><option value="all" ${r.foulTo==='all'?'selected':''}>全員に</option></select></div>
+    <div class="setrow"><span>マスワリ（ブレイクから取り切り）</span><span>+<input type="number" min="0" value="${r.masu}" onchange="setR('masu',this.value)"> 点</span></div>
+    <div class="setrow"><span>次のラックのブレイク</span><select onchange="S.rule.breakBy=this.value;save();render()"><option value="winner" ${r.breakBy==='winner'?'selected':''}>9番を落とした人</option><option value="order" ${r.breakBy==='order'?'selected':''}>順番に回す</option></select></div>
+    <div class="setrow"><span>打つ順が逆になる</span><span><input type="number" min="0" value="${r.rev===undefined?5:r.rev}" onchange="setR('rev',this.value)"> ラックごと</span></div>
+    <div class="setrow"><span>1点の金額</span><span><input type="number" min="0" step="10" value="${r.rate}" onchange="setR('rate',this.value)"> 円</span></div>
+    <div class="muted">ファウル・マスワリは 0＝ボタンを出さない。逆回り 0＝ずっと同じ順。</div></div>`;
+  h+=`<div class="card"><h2>遊び方（アプリの使い方）</h2><div style="font-size:14px;line-height:1.8">
+    ・基本はナインボールと同じ。いちばん小さい番号に当てて、落とせば続けて打てる。<br>
+    ・点球を落としたら、その玉をタップ → <b>落とした人が他の全員から</b>その点をもらう。<br>
+    ・サイドに落とした時は先に「サイド」を押してから玉をタップ。<br>
+    ・ファウルで落ちた点球は点にならない（タップしない）。ファウルボタンで払い→次の人へ交代。<br>
+    ・9番が落ちたら自動で次のラックへ。間違えたら「↩ ひとつ戻す」。<br>
+    ・打つ人の札をタップすると打つ人を変えられます。<br>
+    ・ルールは店や仲間で違うので、上で合わせてください。</div></div>`;
+  if(g)h+=`<div class="card"><h2>いまのゲームにも反映</h2><div class="muted">今のゲームは開始時のきまり（${ruleSummary(g.rule)}）で計算中です。</div><button class="btn small" style="margin-top:8px" onclick="if(confirm('今のゲームの計算もこのきまりに変えますか？（もう記録した分の点数は変わりません）')){S.game.rule=JSON.parse(JSON.stringify(S.rule));save();render();toast('反映しました')}">今のゲームにも使う</button></div>`;
+  h+=`<div class="row"><button class="btn ghost small" onclick="if(confirm('きまりを最初の状態に戻しますか？')){S.rule=JSON.parse(JSON.stringify(DEFAULT_RULE));save();render()}">最初の状態に戻す</button></div>`;
+  return h;
+}
+function setVal(b,v){S.rule.vals[b]=Math.max(0,parseInt(v)||0);save();render()}
+function setR(k,v){S.rule[k]=Math.max(k==='side'?1:0,parseInt(v)||0);save();render()}
+let openHist=null;
+function vHist(){
+  if(!S.hist.length)return `<div class="card empty">まだきろくはありません。</div>`;
+  // 人ごとの通算
+  const tot={};
+  S.hist.forEach(g=>g.players.forEach(p=>{tot[p.name]=tot[p.name]||{pt:0,yen:0,n:0};const v=g.result[p.id]||0;tot[p.name].pt+=v;tot[p.name].yen+=v*g.rule.rate;tot[p.name].n++}));
+  let h=`<div class="card"><h2>通算（${S.hist.length}回）</h2><table class="st"><tr><th>名前</th><th>回数</th><th>点</th><th>金額</th></tr>`+
+    Object.entries(tot).sort((a,b)=>b[1].yen-a[1].yen).map(([n,o])=>`<tr><td>${esc(n)}</td><td>${o.n}</td><td>${sgn(o.pt)}</td><td class="${o.yen>0?'plus':o.yen<0?'minus':''}"><b>${yen(o.yen)}</b></td></tr>`).join('')+`</table></div>`;
+  S.hist.forEach((g,i)=>{
+    const win=[...g.players].sort((a,b)=>g.result[b.id]-g.result[a.id])[0];
+    h+=`<div class="card"><div class="row" style="justify-content:space-between" onclick="openHist=openHist===${i}?null:${i};render()"><div><b>${g.date}</b>　${g.players.length}人・${rackNo(g)}ラック<div class="muted">勝ち頭：${esc(win.name)} ${yen(g.result[win.id]*g.rule.rate)}</div></div><span>${openHist===i?'▲':'▼'}</span></div>`;
+    if(openHist===i)h+=`<div style="margin-top:10px">${vSettleOf(g,g.result)}${vLog(g,false)}<button class="btn red small" onclick="if(confirm('${g.date} のきろくを消しますか？（元に戻せません）')){S.hist.splice(${i},1);openHist=null;save();render()}">このきろくを消す</button></div>`;
+    h+=`</div>`;
+  });
+  return h;
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();scrollTo(0,0)});
+render();
+</script>
+</body>
+</html>
