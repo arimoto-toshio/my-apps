@@ -83,6 +83,7 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .hcbox{background:#f6f9ff;border:1px solid #dbe5f6;border-radius:10px;padding:10px;margin:4px 0 8px;font-size:14px}
 .sheet{display:grid;grid-template-columns:1.4fr 1fr;background:#fbf7e4;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.15);margin-bottom:12px;font-family:"Klee","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;color:#222;overflow:hidden}
 .sh-l{border-right:2px solid #333;padding:4px 8px 10px}
+.sheet.only-r{grid-template-columns:1fr}
 .sh-r{padding:4px 8px 10px 4px}
 .sh-r .sh-row{padding-left:20px}
 .sh-arrow{font-size:22px;line-height:1;height:22px;padding-left:20%;font-weight:700}
@@ -565,10 +566,11 @@ function vSheet(g,live){
   const cols=`grid-template-columns:repeat(${n},1fr)`;
   const head=(p,tap)=>`<div class="sh-nm ${live&&p.id===g.cur?'cur':''}" ${tap&&live?`onclick="setCur('${p.id}')"`:''}>${live&&p.id===g.cur?'<i>打</i>':live&&p.id===nx&&n>2?'<i class="nx">次</i>':''}<span>${esc(p.name)}</span></div>`;
   const tot=v=>{v=r2(v);return v>0?`<span class="sh-o">${v}</span>`:v<0?`<span class="sh-m">${Math.abs(v)}</span>`:`<span class="sh-z">−</span>`};
-  return `<div class="sheet">
-   <div class="sh-l"><div class="sh-arrow">${dir<0?'←':'→'}${live?`<span class="sh-cap">${rk}ラック目${masuWho(g,rk)?'　<b style="color:var(--red)">マスワリ×'+masuX(g)+'</b>':''}</span>`:''}</div>
+  const left=live?`   <div class="sh-l"><div class="sh-arrow">${dir<0?'←':'→'}${live?`<span class="sh-cap">${rk}ラック目${masuWho(g,rk)?'　<b style="color:var(--red)">マスワリ×'+masuX(g)+'</b>':''}</span>`:''}</div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,true)).join('')}</div>
-    <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>{const k=Math.max(1,Math.round(e.v));return (e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b">${e.ball}</span>`).repeat(k)}).join('')}</div>`).join('')}</div></div>
+    <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>{const k=Math.max(1,Math.round(e.v));return (e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b">${e.ball}</span>`).repeat(k)}).join('')}</div>`).join('')}</div></div>`:'';
+  return `<div class="sheet ${live?'':'only-r'}">
+   ${left}
    <div class="sh-r"><div class="sh-arrow"><span class="sh-cap">ラックごと</span></div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,false)).join('')}</div>
     ${(()=>{const rts=rackTotals(g), blk=revN(g)||5, rows=live?Math.max(rts.length,Math.ceil(rts.length/blk)*blk):rts.length;let h='';
@@ -606,7 +608,7 @@ function vSettle(){
   const sum=Object.values(t).reduce((a,b)=>a+b,0);
   let h=vSettleOf(g,t);
   if(sum!==0)h+=`<div class="card" style="color:var(--red)">⚠️ 合計が0になりません（${sum}）</div>`;
-  h+=`<div class="row noprint"><button class="btn" style="flex:1;padding:14px" onclick="endGame()">✅ ゲームを終わってきろくに残す</button></div>`;
+  h+=`<div class="row noprint"><button class="btn" style="flex:1;padding:14px;white-space:normal" onclick="endGame()">✅ ゲームを終わってきろくに残す</button></div>`;
   return h;
 }
 function vRule(){
