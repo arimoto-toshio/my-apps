@@ -129,6 +129,30 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .thbar button{border:1px solid var(--line);background:#fff;border-radius:18px;padding:4px 10px;font-size:16px;display:inline-flex;align-items:center;gap:3px}
 .thbar button small{font-size:12px;color:var(--ink)}
 .thbar button.on{border-color:var(--felt);box-shadow:0 0 0 2px rgba(13,92,58,.25);background:#f2faf5}
+.table{margin-top:12px}
+/* iPad など広い画面：点付け表（左）と台（右）を並べて1画面に */
+@media (min-width:760px){
+  main{max-width:1500px;padding-top:10px}
+  .playgrid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px;align-items:start}
+  .pg-r .table{margin-top:0}
+  .pg-r .rackbar{margin-bottom:8px}
+  .rackbar .rk{min-width:76px;padding:4px 10px}.rackbar .rk b{font-size:30px}
+  .rackbar .dir{padding:6px 10px}.rackbar .dl{font-size:15px}
+  .thbar{margin-bottom:6px}.thbar button{padding:2px 8px;font-size:14px}
+  .sh-nm span{font-size:17px;min-height:0}
+  .sh-rk{min-height:30px}
+  .sh-rk .sh-o,.sh-rk .sh-m,.sh-rk .sh-z{height:26px}
+  .table{padding:10px 12px}
+  .shooter{margin-bottom:6px}
+  .pk{padding:6px 6px 8px}.pk-lab{margin-bottom:4px}
+  .ball{width:52px;height:52px}
+  .acts{margin-top:8px;gap:6px}.acts .btn{padding:10px 6px}
+  header{padding:8px 16px 8px}header nav{margin-top:6px}header nav button{padding:6px 4px}
+}
+@media (min-width:760px) and (max-width:999px){
+  .pockets{flex-direction:column;gap:6px}
+  .pk{flex:none}
+}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
 .toast.on{opacity:.92}
 .empty{text-align:center;padding:30px 10px;color:var(--sub)}
@@ -552,12 +576,12 @@ function ruleSummary(r){
 function vPlay(g){
   const t=totals(g), done=pocketed(g), rate=g.rule.rate;
   const rk=rackNo(g), dir=dirOf(g,rk), nx=nextId(g,g.cur), left=racksLeft(g,rk), ord=orderOf(g,rk), ci=ord.findIndex(p=>p.id===g.cur), seq=ord.slice(ci).concat(ord.slice(0,ci));
-  let h=`<div class="rackbar"><div class="rk"><small>いま</small><b>${rk}</b><small>ラック目</small></div>
+  let bar=`<div class="rackbar"><div class="rk"><small>いま</small><b>${rk}</b><small>ラック目</small></div>
     <div class="dir ${dir<0?'rev':''}"><div class="dl">${dir<0?'← 逆回り':'順回り →'}</div>
     <div class="ord">打つ順：${seq.map((p,i)=>i===0?'<b>'+esc(p.name)+'</b>':esc(p.name)).join(' → ')} → …</div>
     ${left?`<div class="left">${left===1?'<b>このラックまで</b>。次から'+(dir<0?'順回り':'逆回り'):'あと'+left+'ラックで'+(dir<0?'順回り':'逆回り')+'に（'+(rk+left)+'ラック目から）'}</div>`:''}</div></div>`;
-  h+=vSheet(g,true);
-  h+=`<div class="table" style="margin-top:12px"><div class="shooter"><span class="rkpill">${rk}ラック目</span>打つ人：<b>${esc(pname(g,g.cur))}</b> さん</div>
+  let h=`<div class="playgrid"><div class="pg-l">`+vSheet(g,true)+`</div><div class="pg-r">`+bar;
+  h+=`<div class="table"><div class="shooter"><span class="rkpill">${rk}ラック目</span>打つ人：<b>${esc(pname(g,g.cur))}</b> さん</div>
     <div class="pockets">`;
   const cp=g.players.find(x=>x.id===g.cur), rev=rackEvents(g);
   [[false,'コーナー'],[true,'サイド ×'+g.rule.side]].forEach(([sd,lab])=>{
@@ -576,7 +600,7 @@ function vPlay(g){
       <button class="btn ghost" onclick="miss()">ミス・交代 ▶</button>
       <button class="btn ${rackEvents(g).some(e=>e.type==='ball'&&e.ball===lastBall(g))?'gold':'ghost'}" onclick="nextRack(false)">次のラックへ</button>
       <button class="btn ghost" onclick="undo()">↩ ひとつ戻す</button>
-    </div></div>`;
+    </div></div></div></div>`;
   // 打順
   h+=`<div class="card" style="margin-top:12px"><h2>打つ順（基本）</h2>`+g.players.map((p,i)=>`<div class="setrow rrow"><span style="flex:1 1 150px">${i+1}. ${esc(p.name)}${p.joinRack?' <span class="hctag" style="background:#fdeccc;color:#8a5a00">'+p.joinRack+'ラック目から</span> <button class="btn ghost small" onclick="unjoin(\''+p.id+'\')">取消</button>':''}${hcText(p)?' <span class="hctag">'+hcText(p)+'</span>':''}</span><span><button class="btn ${hcOpen==='g'+i?'':'ghost'} small" onclick="hcOpen=hcOpen==='g${i}'?null:'g${i}';render()">ハンデ</button> <button class="btn ghost small" onclick="movePlayer(${i},-1)">▲</button> <button class="btn ghost small" onclick="movePlayer(${i},1)">▼</button></span></div>${hcEditor('S.game.players['+i+']',p,'g'+i)}`).join('')+`<div class="muted" style="margin-top:6px">ここは基本の順番（▲▼で入れ替え）。いまは${dir<0?'<b>逆回り</b>（下から上へ）':'順回り（上から下へ）'}。ハンデをゲーム中に変えると、それから後に落とした分だけに効きます</div>${vJoin(g)}</div>`;
   h+=vLog(g,true);
