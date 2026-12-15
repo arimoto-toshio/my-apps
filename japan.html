@@ -98,6 +98,16 @@ table.st th:first-child,table.st td:first-child{text-align:left}
 .sh-mw{font-size:13px}
 .sh-o,.sh-m,.sh-z{font-size:26px;font-weight:600;height:40px;display:inline-flex;align-items:center;justify-content:center}
 .sh-o{border:2px solid #222;border-radius:50%;min-width:40px;padding:0 4px}
+.sh-rk{display:grid;align-items:center;min-height:34px;position:relative}
+.sh-rk::before{content:attr(data-rk);position:absolute;left:-6px;top:50%;transform:translateY(-50%);font-size:9px;color:#aaa;font-family:sans-serif}
+.sh-rk.now{background:#fff3c4;border-radius:6px}
+.sh-c{text-align:center}
+.sh-rk .sh-o,.sh-rk .sh-m,.sh-rk .sh-z{font-size:19px;height:30px}
+.sh-rk .sh-o{min-width:30px}
+.sh-sum{border-top:3px double #333;margin-top:4px;padding-top:4px}
+.sh-sum .sh-o,.sh-sum .sh-m,.sh-sum .sh-z{font-size:24px;height:38px}
+.sh-sum .sh-o{min-width:38px}
+.sh-sum::before{content:"計";font-size:10px;color:#777}
 .sh-cap{font-size:12px;font-weight:600;color:var(--sub);margin-left:8px;font-family:sans-serif;vertical-align:middle}
 .sh-yen{font-size:11px;color:var(--sub);font-family:sans-serif}
 .ball .cnt{position:absolute;top:2px;right:2px;z-index:4;background:#fff;color:var(--felt);border-radius:9px;font-size:10px;padding:0 4px;line-height:15px;box-shadow:0 1px 2px rgba(0,0,0,.4)}
@@ -513,6 +523,16 @@ function vPlay(g){
   return h;
 }
 // 紙の点付け表：左＝落とした点球（○）、右＝合計（○＝プラス、数字だけ＝マイナス、−＝0）
+// ラックごとの増減 [{id:点}]（マスワリはそのラックに入れる）
+function rackTotals(g){
+  const out=[], ids=g.players.map(p=>p.id); let k=-1;
+  g.events.forEach(e=>{
+    if(e.type==='rack'){k++;out[k]={};ids.forEach(id=>out[k][id]=0);return}
+    const i=e.type==='masu'&&e.rack?e.rack-1:k; const o=out[i]; if(!o)return;
+    if(e.type==='ball'||e.type==='masu')ids.forEach(id=>{if(id!==e.who){o[id]=r2(o[id]-e.v);o[e.who]=r2(o[e.who]+e.v)}});
+  });
+  return out;
+}
 function vSheet(g,live){
   const t=totals(g), rk=rackNo(g), dir=dirOf(g,rk), nx=live?nextId(g,g.cur):null, n=g.players.length;
   const balls={};g.players.forEach(p=>balls[p.id]=[]);
@@ -525,10 +545,11 @@ function vSheet(g,live){
    <div class="sh-l"><div class="sh-arrow">${dir<0?'←':'→'}${live?`<span class="sh-cap">${rk}ラック目</span>`:''}</div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,true)).join('')}</div>
     <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${balls[p.id].map(e=>{const k=Math.max(1,Math.round(e.v));return (e.masu?'<span class="sh-b sh-mw" title="マスワリ">割</span>':`<span class="sh-b">${e.ball}</span>`).repeat(k)}).join('')}</div>`).join('')}</div></div>
-   <div class="sh-r"><div class="sh-arrow">${live?'<span class="sh-cap">合計</span>':'&nbsp;'}</div>
+   <div class="sh-r"><div class="sh-arrow"><span class="sh-cap">ラックごと</span></div>
     <div class="sh-row" style="${cols}">${g.players.map(p=>head(p,false)).join('')}</div>
-    <div class="sh-body" style="${cols}">${g.players.map(p=>`<div class="sh-col">${tot(t[p.id])}</div>`).join('')}</div></div>
-  </div>${live?'<div class="muted" style="margin:-4px 0 4px;font-size:12px">名前をタップで打つ人を変更。○は点数の数だけ（サイド・マスワリも増える）。右の○＝勝ち、数字だけ＝負け、−＝0</div>':''}`;
+    ${rackTotals(g).map((rt,i,a)=>`<div class="sh-rk ${live&&i===a.length-1?'now':''}" style="${cols}" data-rk="${i+1}">${g.players.map(p=>`<div class="sh-c">${tot(rt[p.id]||0)}</div>`).join('')}</div>`).join('')}
+    ${rk>1?`<div class="sh-rk sh-sum" style="${cols}">${g.players.map(p=>`<div class="sh-c">${tot(t[p.id])}</div>`).join('')}</div>`:''}</div>
+  </div>${live?'<div class="muted" style="margin:-4px 0 4px;font-size:12px">名前をタップで打つ人を変更。○は点数の数だけ（サイド・マスワリも増える）。右は1ラックごとの点（黄色＝今のラック、二重線の下＝合計）。○＝勝ち、数字だけ＝負け、−＝0</div>':''}`;
 }
 function vLog(g,recentFirst){
   const items=[];let rk=0;
