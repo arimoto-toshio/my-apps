@@ -550,6 +550,7 @@ function vTeamPick(){
 function vSetup(){
   let h=`<div class="card"><h2>メンバーをえらぶ（打つ順に並べる）</h2>`;
   if(!S.roster.length)h+=`<div class="muted">下で名前を足してください。</div>`;
+  else h+=`<div class="row" style="gap:6px;margin-bottom:4px"><button class="btn ghost small" onclick="allOn(true)">全員に✓</button><button class="btn ghost small" onclick="allOn(false)">✓を全部外す</button><button class="btn ghost small" onclick="delOff()">✓のない人を消す</button><button class="btn ghost small" style="color:var(--red)" onclick="delAll()">全部消す</button></div>`;
   h+=S.roster.map((r,i)=>`<div class="setrow rrow">
      <label class="row" style="flex:1 1 150px;flex-wrap:nowrap;min-width:0"><input type="checkbox" ${r.on?'checked':''} onchange="S.roster[${i}].on=this.checked;save();render()" style="width:22px;height:22px">
      <span style="font-size:16px">${r.on?'<b>'+(S.roster.filter(x=>x.on).indexOf(r)+1)+'.</b> ':''}${esc(r.name)}${hcText(r)?'<br><span class="hctag">'+hcText(r)+'</span>':''}</span></label>
@@ -598,6 +599,10 @@ async function loadCloudMembers(){
 }
 function addAllMembers(){const tm=tourMembers();tm.forEach(n=>S.roster.push({name:n,on:false}));save();render();toast(tm.length+'人を名簿に入れました（出る人に✓）')}
 function addR(n){const el=document.getElementById('newName');n=(n||el.value).trim();if(!n)return;if(S.roster.some(r=>r.name===n)){toast('もういます');return}S.roster.push({name:n,on:true});save();render();const e2=document.getElementById('newName');e2&&e2.focus()}
+function allOn(v){S.roster.forEach(r=>r.on=v);save();render()}
+function delOff(){const n=S.roster.filter(r=>!r.on).length;if(!n){toast('✓のない人はいません');return}
+  if(confirm('✓の付いていない'+n+'人を名簿から消しますか？')){S.roster=S.roster.filter(r=>r.on);hcOpen=null;save();render();toast(n+'人消しました')}}
+function delAll(){if(!S.roster.length)return;if(confirm('名簿の'+S.roster.length+'人を全部消しますか？（ハンデの設定も消えます。きろくは消えません）')){S.roster=[];hcOpen=null;save();render();toast('名簿を空にしました')}}
 function delR(i){if(confirm(S.roster[i].name+' さんを名簿から消しますか？')){S.roster.splice(i,1);save();render()}}
 function mvR(i,d){const j=i+d;if(j<0||j>=S.roster.length)return;[S.roster[i],S.roster[j]]=[S.roster[j],S.roster[i]];save();render()}
 function ruleSummary(r){
